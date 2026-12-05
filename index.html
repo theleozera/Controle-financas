@@ -3,108 +3,223 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
   <title>Controle de Finanças</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-icon">$</span>
-      <span>Controle de Finanças</span>
-    </div>
-  </header>
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
 
-  <main class="container">
-    <section class="summary">
-      <div class="card stat">
-        <span class="stat-label">Total de gastos</span>
-        <strong class="stat-value" id="total">R$ 0,00</strong>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo">
+        <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8" /><path d="M15 8h5v5" /></svg></span>
+        <span class="logo-text">Finanças</span>
       </div>
-      <div class="card stat">
-        <span class="stat-label">Gastos neste mês</span>
-        <strong class="stat-value" id="total-mes">R$ 0,00</strong>
-      </div>
-      <div class="card stat">
-        <span class="stat-label">Lançamentos</span>
-        <strong class="stat-value" id="qtde">0</strong>
-      </div>
-    </section>
+      <nav class="nav">
+        <a href="#/inicio" class="nav-link" data-page="inicio">
+          <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></svg>
+          <span>Início</span>
+        </a>
+        <a href="#/faturas" class="nav-link" data-page="faturas">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 10h18" /><path d="M7 15h4" /></svg>
+          <span>Faturas</span>
+        </a>
+      </nav>
+    </aside>
 
-    <section class="grid">
-      <form class="card form" id="form-gasto" novalidate>
-        <h2>Novo gasto</h2>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="titulo-pagina">Visão geral</h1>
+          <p class="sub" id="sub-pagina">Seus gastos por categoria</p>
+        </div>
+        <div class="month-picker">
+          <button class="mp-btn" id="mes-anterior" aria-label="Mês anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg></button>
+          <button class="mp-label" id="mes-label" type="button">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
+            <span id="mes-texto"></span>
+          </button>
+          <input type="month" id="mes-input" class="mp-input" tabindex="-1" aria-hidden="true">
+          <button class="mp-btn" id="mes-proximo" aria-label="Próximo mês"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></button>
+          <button class="mp-hoje" id="mes-hoje" type="button">Hoje</button>
+        </div>
+      </header>
 
-        <label class="field">
-          <span>Descrição</span>
-          <input type="text" id="descricao" placeholder="Ex.: Mercado do mês" maxlength="80" required>
-        </label>
+      <!-- ============ INÍCIO ============ -->
+      <section class="page" id="page-inicio">
+        <div class="alertas" id="alertas-inicio"></div>
 
-        <div class="row">
-          <label class="field">
-            <span>Valor (R$)</span>
-            <input type="text" id="valor" inputmode="decimal" placeholder="0,00" required>
-          </label>
-          <label class="field">
-            <span>Data</span>
-            <input type="date" id="data" required>
-          </label>
+        <div class="stats">
+          <div class="card stat stat-destaque">
+            <span class="stat-label">Gastos no mês</span>
+            <strong class="stat-value" id="i-total">R$ 0,00</strong>
+            <span class="stat-sub" id="i-total-sub"></span>
+          </div>
+          <div class="card stat">
+            <span class="stat-label">Vs. mês anterior</span>
+            <strong class="stat-value" id="i-var">—</strong>
+            <span class="stat-sub" id="i-var-sub"></span>
+          </div>
+          <div class="card stat">
+            <span class="stat-label">Lançamentos</span>
+            <strong class="stat-value" id="i-qtde">0</strong>
+            <span class="stat-sub">no mês</span>
+          </div>
+          <div class="card stat">
+            <span class="stat-label">Maior categoria</span>
+            <strong class="stat-value" id="i-maior">—</strong>
+            <span class="stat-sub" id="i-maior-sub"></span>
+          </div>
         </div>
 
-        <div class="row">
-          <label class="field">
-            <span>Categoria</span>
-            <select id="categoria" required>
-              <option value="" disabled selected>Selecione</option>
-              <option>Alimentação</option>
-              <option>Moradia</option>
-              <option>Transporte</option>
-              <option>Saúde</option>
-              <option>Educação</option>
-              <option>Lazer</option>
-              <option>Compras</option>
-              <option>Contas e serviços</option>
-              <option>Outros</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Forma de pagamento</span>
-            <select id="pagamento" required>
-              <option value="" disabled selected>Selecione</option>
-              <option>Pix</option>
-              <option>Cartão de crédito</option>
-              <option>Cartão de débito</option>
-              <option>Dinheiro</option>
-              <option>Boleto</option>
-            </select>
-          </label>
+        <div class="charts">
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2>Por categoria</h2>
+              <span class="hint">Clique numa fatia para filtrar</span>
+            </div>
+            <div class="chart chart-pizza" id="pizza-inicio"></div>
+            <div class="legenda" id="legenda-inicio"></div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2>Evolução mensal</h2>
+              <span class="filtro-chip" id="filtro-inicio" hidden></span>
+              <span class="hint" id="hint-linha-inicio">Clique num mês para ver a pizza dele</span>
+            </div>
+            <div class="chart chart-linha" id="linha-inicio"></div>
+          </div>
         </div>
 
-        <label class="field">
-          <span>Observação <em>(opcional)</em></span>
-          <textarea id="observacao" rows="2" maxlength="200" placeholder="Algum detalhe sobre o gasto"></textarea>
-        </label>
+        <div class="grid">
+          <form class="card form" id="form-gasto" novalidate>
+            <div class="card-head"><h2>Novo gasto</h2></div>
 
-        <p class="erro" id="erro" role="alert"></p>
+            <div class="field">
+              <span class="field-label">Categoria</span>
+              <div class="chips" id="chips-gasto"></div>
+            </div>
 
-        <button type="submit" class="btn-primary">Cadastrar gasto</button>
-      </form>
+            <label class="field">
+              <span class="field-label">Descrição</span>
+              <input type="text" id="g-descricao" placeholder="Ex.: Conta de luz" maxlength="80" autocomplete="off">
+            </label>
 
-      <section class="card lista">
-        <div class="lista-header">
-          <h2>Gastos cadastrados</h2>
-        </div>
-        <ul id="lista-gastos"></ul>
-        <div class="vazio" id="vazio">
-          <p>Nenhum gasto cadastrado ainda.</p>
-          <span>Use o formulário ao lado para lançar o primeiro.</span>
+            <div class="row">
+              <label class="field">
+                <span class="field-label">Valor</span>
+                <span class="input-prefix"><span>R$</span><input type="text" id="g-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
+              </label>
+              <label class="field">
+                <span class="field-label">Data</span>
+                <input type="date" id="g-data">
+              </label>
+            </div>
+
+            <p class="erro" id="g-erro" role="alert"></p>
+            <button type="submit" class="btn-primary">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+              Cadastrar gasto
+            </button>
+          </form>
+
+          <section class="card lista">
+            <div class="card-head">
+              <h2 id="lista-inicio-titulo">Gastos do mês</h2>
+            </div>
+            <ul class="itens" id="lista-inicio"></ul>
+            <div class="vazio" id="vazio-inicio">
+              <p>Nenhum gasto neste mês.</p>
+              <span>Cadastre ao lado e acompanhe por aqui.</span>
+            </div>
+          </section>
         </div>
       </section>
-    </section>
-  </main>
 
-  <div class="toast" id="toast">Gasto cadastrado!</div>
+      <!-- ============ FATURAS ============ -->
+      <section class="page" id="page-faturas" hidden>
+        <div class="alertas" id="alertas-faturas"></div>
+
+        <div class="bancos" id="bancos-cards"></div>
+
+        <div class="charts">
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2>Fatura por banco</h2>
+              <span class="hint">Clique num banco para filtrar</span>
+            </div>
+            <div class="chart chart-pizza" id="pizza-faturas"></div>
+            <div class="legenda" id="legenda-faturas"></div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2>Evolução das faturas</h2>
+              <span class="filtro-chip" id="filtro-faturas" hidden></span>
+              <span class="hint" id="hint-linha-faturas">Clique num mês para ver a pizza dele</span>
+            </div>
+            <div class="chart chart-linha" id="linha-faturas"></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <form class="card form" id="form-fatura" novalidate>
+            <div class="card-head"><h2>Lançar na fatura</h2></div>
+
+            <div class="field">
+              <span class="field-label">Banco</span>
+              <div class="seg-bancos" id="seg-bancos"></div>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Categoria</span>
+              <div class="chips" id="chips-fatura"></div>
+            </div>
+
+            <label class="field">
+              <span class="field-label">Descrição</span>
+              <input type="text" id="f-descricao" placeholder="Ex.: Posto Shell" maxlength="80" autocomplete="off">
+            </label>
+
+            <div class="row">
+              <label class="field">
+                <span class="field-label">Valor</span>
+                <span class="input-prefix"><span>R$</span><input type="text" id="f-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
+              </label>
+              <label class="field">
+                <span class="field-label">Mês da fatura</span>
+                <input type="month" id="f-mes">
+              </label>
+            </div>
+
+            <p class="erro" id="f-erro" role="alert"></p>
+            <button type="submit" class="btn-primary">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+              Lançar na fatura
+            </button>
+          </form>
+
+          <section class="card lista">
+            <div class="card-head">
+              <h2 id="lista-faturas-titulo">Lançamentos do mês</h2>
+            </div>
+            <ul class="itens" id="lista-faturas"></ul>
+            <div class="vazio" id="vazio-faturas">
+              <p>Nenhum lançamento nas faturas deste mês.</p>
+              <span>Lance ao lado o que entrou em cada cartão.</span>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
 
   <script src="app.js"></script>
 </body>
