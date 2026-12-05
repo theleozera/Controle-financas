@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Controle de Finanças</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">$</span>
+      <span>Controle de Finanças</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="summary">
+      <div class="card stat">
+        <span class="stat-label">Total de gastos</span>
+        <strong class="stat-value" id="total">R$ 0,00</strong>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Gastos neste mês</span>
+        <strong class="stat-value" id="total-mes">R$ 0,00</strong>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Lançamentos</span>
+        <strong class="stat-value" id="qtde">0</strong>
+      </div>
+    </section>
+
+    <section class="grid">
+      <form class="card form" id="form-gasto" novalidate>
+        <h2>Novo gasto</h2>
+
+        <label class="field">
+          <span>Descrição</span>
+          <input type="text" id="descricao" placeholder="Ex.: Mercado do mês" maxlength="80" required>
+        </label>
+
+        <div class="row">
+          <label class="field">
+            <span>Valor (R$)</span>
+            <input type="text" id="valor" inputmode="decimal" placeholder="0,00" required>
+          </label>
+          <label class="field">
+            <span>Data</span>
+            <input type="date" id="data" required>
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            <span>Categoria</span>
+            <select id="categoria" required>
+              <option value="" disabled selected>Selecione</option>
+              <option>Alimentação</option>
+              <option>Moradia</option>
+              <option>Transporte</option>
+              <option>Saúde</option>
+              <option>Educação</option>
+              <option>Lazer</option>
+              <option>Compras</option>
+              <option>Contas e serviços</option>
+              <option>Outros</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Forma de pagamento</span>
+            <select id="pagamento" required>
+              <option value="" disabled selected>Selecione</option>
+              <option>Pix</option>
+              <option>Cartão de crédito</option>
+              <option>Cartão de débito</option>
+              <option>Dinheiro</option>
+              <option>Boleto</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Observação <em>(opcional)</em></span>
+          <textarea id="observacao" rows="2" maxlength="200" placeholder="Algum detalhe sobre o gasto"></textarea>
+        </label>
+
+        <p class="erro" id="erro" role="alert"></p>
+
+        <button type="submit" class="btn-primary">Cadastrar gasto</button>
+      </form>
+
+      <section class="card lista">
+        <div class="lista-header">
+          <h2>Gastos cadastrados</h2>
+        </div>
+        <ul id="lista-gastos"></ul>
+        <div class="vazio" id="vazio">
+          <p>Nenhum gasto cadastrado ainda.</p>
+          <span>Use o formulário ao lado para lançar o primeiro.</span>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div class="toast" id="toast">Gasto cadastrado!</div>
+
+  <script src="app.js"></script>
+</body>
+</html>
