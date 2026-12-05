@@ -1,9 +1,10 @@
 /* ================= Configuração ================= */
 const CHAVES = {
   gastos: "controle-financas:gastos",
-  faturas: "controle-financas:faturas",
+  parcelamentos: "controle-financas:parcelamentos",
   categorias: "controle-financas:categorias",
   alertasFechados: "controle-financas:alertas-fechados",
+  faturasAntigas: "controle-financas:faturas",
 };
 
 const CATEGORIAS_PADRAO = ["Casa", "Gasolina", "Lazer"];
@@ -13,9 +14,11 @@ const BANCOS = [
   { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200" },
   { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#a1a1aa", cor2: "#18181b" },
 ];
+const SEM_CARTAO = { id: "", nome: "Pix / dinheiro", letra: "$", cor: "#22d3ee" };
 
-const PALETA = ["#8b5cf6", "#22d3ee", "#f472b6", "#facc15", "#34d399", "#fb923c", "#60a5fa", "#f43f5e"];
+const PALETA = ["#8b5cf6", "#22d3ee", "#f472b6", "#facc15", "#34d399", "#fb923c", "#60a5fa", "#f43f5e", "#a3e635", "#e879f9"];
 const MESES_NO_GRAFICO = 6;
+const MESES_FUTUROS = 6;
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -33,18 +36,36 @@ function gravar(chave, valor) {
 }
 
 let gastos = ler(CHAVES.gastos, []);
-let faturas = ler(CHAVES.faturas, []);
+let parcelamentos = ler(CHAVES.parcelamentos, []);
 let categoriasExtras = ler(CHAVES.categorias, []);
 let alertasFechados = ler(CHAVES.alertasFechados, []);
 
+// Versão anterior tinha "lançamentos de fatura" separados: viram gastos no cartão
+(function migrar() {
+  const antigas = ler(CHAVES.faturasAntigas, null);
+  if (Array.isArray(antigas) && antigas.length) {
+    antigas.forEach((f) =>
+      gastos.push({
+        id: f.id, categoria: f.categoria, descricao: f.descricao, valor: f.valor,
+        quantidade: 1, data: `${f.mes}-01`, banco: f.banco, criadoEm: f.criadoEm,
+      })
+    );
+    gravar(CHAVES.gastos, gastos);
+  }
+  localStorage.removeItem(CHAVES.faturasAntigas);
+})();
+
 const estado = {
   pagina: "inicio",
+  bancoAberto: null,
   mes: mesDeHoje(),
   filtroCategoria: null,
   filtroBanco: null,
+  filtroCatBanco: null,
   categoriaGasto: null,
-  categoriaFatura: null,
-  bancoFatura: null,
+  cartaoGasto: "",
+  categoriaParcela: null,
+  bancoParcela: null,
 };
 
 /* ================= Utilidades ================= */
@@ -63,9 +84,17 @@ function somarMes(mes, n) {
   const d = new Date(ano, m - 1 + n, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
+function diferencaMeses(de, ate) {
+  const [a1, m1] = de.split("-").map(Number);
+  const [a2, m2] = ate.split("-").map(Number);
+  return (a2 - a1) * 12 + (m2 - m1);
+}
 function nomeMes(mes) {
   const [ano, m] = mes.split("-").map(Number);
   return new Date(ano, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+}
+function soMes(mes) {
+  return nomeMes(mes).split(" de ")[0];
 }
 function nomeMesCurto(mes) {
   const [ano, m] = mes.split("-").map(Number);
@@ -119,12 +148,21 @@ function hexA(hex, a) {
 function novoId() {
   return crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
 }
-
+const qtd = (x) => Number(x.quantidade) || 1;
 const mesDoGasto = (g) => g.data.slice(0, 7);
-const mesDaFatura = (f) => f.mes;
+
+// "Monster ", "monster" e "MONSTER" contam como o mesmo item
+function chaveItem(texto) {
+  return (texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
 
 function categorias() {
-  const todas = [...CATEGORIAS_PADRAO, ...categoriasExtras, ...gastos.map((g) => g.categoria), ...faturas.map((f) => f.categoria)];
+  const todas = [
+    ...CATEGORIAS_PADRAO,
+    ...categoriasExtras,
+    ...gastos.map((g) => g.categoria),
+    ...parcelamentos.map((p) => p.categoria),
+  ];
   return [...new Set(todas.filter(Boolean))];
 }
 function corCategoria(cat) {
@@ -132,7 +170,7 @@ function corCategoria(cat) {
   return PALETA[Math.max(i, 0) % PALETA.length];
 }
 function bancoPorId(id) {
-  return BANCOS.find((b) => b.id === id);
+  return BANCOS.find((b) => b.id === id) || SEM_CARTAO;
 }
 
 function mostrarToast(texto) {
@@ -143,10 +181,47 @@ function mostrarToast(texto) {
   mostrarToast.t = setTimeout(() => toast.classList.remove("show"), 2400);
 }
 
+/* ================= Faturas (compras no cartão + parcelamentos) ================= */
+function parcelaNoMes(p, mes) {
+  const n = diferencaMeses(p.mesInicio, mes);
+  if (n < 0) return null;
+  if (p.parcelas && n >= p.parcelas) return null;
+  return n + 1;
+}
+
+function itensDaFatura(mes, bancoId) {
+  const compras = gastos
+    .filter((g) => g.banco && mesDoGasto(g) === mes && (!bancoId || g.banco === bancoId))
+    .map((g) => ({ ...g, tipo: "compra" }));
+  const parcelas = parcelamentos
+    .filter((p) => !bancoId || p.banco === bancoId)
+    .map((p) => {
+      const numero = parcelaNoMes(p, mes);
+      if (!numero) return null;
+      return {
+        id: p.id, banco: p.banco, categoria: p.categoria, descricao: p.descricao,
+        valor: p.valor, quantidade: 1, tipo: "parcela", numero, totalParcelas: p.parcelas,
+      };
+    })
+    .filter(Boolean);
+  return [...compras, ...parcelas];
+}
+
+function totalDaFatura(mes, bancoId) {
+  return somar(itensDaFatura(mes, bancoId));
+}
+function totalParcelasNoMes(mes, bancoId) {
+  return somar(itensDaFatura(mes, bancoId).filter((i) => i.tipo === "parcela"));
+}
+
 /* ================= Gráficos (ECharts) ================= */
 const graficos = {};
+const aoCriarGrafico = {};
 function grafico(id) {
-  if (!graficos[id]) graficos[id] = echarts.init($(id), null, { renderer: "canvas" });
+  if (!graficos[id]) {
+    graficos[id] = echarts.init($(id), null, { renderer: "canvas" });
+    aoCriarGrafico[id]?.(graficos[id]);
+  }
   return graficos[id];
 }
 
@@ -159,8 +234,16 @@ const TOOLTIP = {
   extraCssText: "border-radius:12px; backdrop-filter:blur(10px); box-shadow:0 10px 40px rgba(0,0,0,.6);",
 };
 
-function opcaoPizza(fatias, total, filtro) {
+function corGradiente(cor) {
+  return new echarts.graphic.LinearGradient(0, 0, 1, 1, [
+    { offset: 0, color: cor },
+    { offset: 1, color: hexA(cor, 0.55) },
+  ]);
+}
+
+function opcaoPizza(fatias, total, filtro, rotuloTotal = "total do mês") {
   const vazio = fatias.length === 0;
+  const selecionada = filtro ? fatias.find((f) => f.chave === filtro) : null;
   return {
     backgroundColor: "transparent",
     animationDuration: 900,
@@ -174,25 +257,17 @@ function opcaoPizza(fatias, total, filtro) {
         },
     graphic: [
       {
-        type: "text",
-        left: "center",
-        top: "41%",
+        type: "text", left: "center", top: "41%",
         style: {
-          text: vazio ? "R$ 0,00" : moeda.format(filtro ? fatias.find((f) => f.nome === filtro)?.valor || 0 : total),
-          fill: "#fff",
-          font: "700 19px 'Space Grotesk', Inter, sans-serif",
-          textAlign: "center",
+          text: moeda.format(selecionada ? selecionada.valor : total),
+          fill: "#fff", font: "700 19px 'Space Grotesk', Inter, sans-serif", textAlign: "center",
         },
       },
       {
-        type: "text",
-        left: "center",
-        top: "54%",
+        type: "text", left: "center", top: "54%",
         style: {
-          text: vazio ? "sem lançamentos" : filtro || "total do mês",
-          fill: "#8a8fa3",
-          font: "500 12px Inter, sans-serif",
-          textAlign: "center",
+          text: vazio ? "sem lançamentos" : selecionada ? selecionada.nome : rotuloTotal,
+          fill: "#8a8fa3", font: "500 12px Inter, sans-serif", textAlign: "center",
         },
       },
     ],
@@ -200,10 +275,8 @@ function opcaoPizza(fatias, total, filtro) {
       {
         type: "pie",
         radius: ["62%", "86%"],
-        center: ["50%", "50%"],
         padAngle: vazio ? 0 : 3,
         minAngle: 4,
-        avoidLabelOverlap: true,
         label: { show: false },
         labelLine: { show: false },
         silent: vazio,
@@ -214,14 +287,12 @@ function opcaoPizza(fatias, total, filtro) {
           : fatias.map((f) => ({
               name: f.nome,
               value: Math.round(f.valor * 100) / 100,
+              chave: f.chave,
               itemStyle: {
-                color: new echarts.graphic.LinearGradient(0, 0, 1, 1, [
-                  { offset: 0, color: f.cor },
-                  { offset: 1, color: hexA(f.cor, 0.55) },
-                ]),
+                color: corGradiente(f.cor),
                 shadowBlur: 18,
                 shadowColor: hexA(f.cor, 0.55),
-                opacity: filtro && filtro !== f.nome ? 0.2 : 1,
+                opacity: filtro && filtro !== f.chave ? 0.2 : 1,
               },
             })),
       },
@@ -229,9 +300,63 @@ function opcaoPizza(fatias, total, filtro) {
   };
 }
 
+// Pizza "rosa" (raio proporcional ao valor) para os itens/subcategorias
+function opcaoItens(itens) {
+  const vazio = itens.length === 0;
+  return {
+    backgroundColor: "transparent",
+    animationDuration: 900,
+    animationEasing: "cubicOut",
+    tooltip: vazio
+      ? { show: false }
+      : {
+          ...TOOLTIP,
+          trigger: "item",
+          formatter: (p) =>
+            `${p.marker}<b>${escapar(p.name)}</b><br>${moeda.format(p.value)} · ${p.percent}%<br><span style="color:#8a8fa3">${p.data.qtd} ${p.data.qtd === 1 ? "compra" : "compras"} · ${escapar(p.data.categoria)}</span>`,
+        },
+    graphic: vazio
+      ? [{ type: "text", left: "center", top: "middle", style: { text: "Nenhum item neste mês", fill: "#8a8fa3", font: "500 13px Inter", textAlign: "center" } }]
+      : [],
+    series: vazio
+      ? []
+      : [
+          {
+            type: "pie",
+            radius: ["40%", "66%"],
+            minAngle: 6,
+            avoidLabelOverlap: true,
+            center: ["50%", "52%"],
+            padAngle: 2,
+            itemStyle: { borderRadius: 6 },
+            label: {
+              color: "#d6d8e3",
+              fontFamily: "Inter",
+              fontSize: 12,
+              formatter: (p) => `{n|${p.name}}\n{v|${moeda.format(p.value)}}`,
+              rich: {
+                n: { color: "#f2f3f7", fontWeight: 600, fontSize: 12, lineHeight: 16 },
+                v: { color: "#8a8fa3", fontSize: 11, fontFamily: "Space Grotesk" },
+              },
+            },
+            labelLine: { length: 10, length2: 12, smooth: true, lineStyle: { color: "rgba(255,255,255,0.25)" } },
+            emphasis: { scale: true, scaleSize: 6 },
+            data: itens.map((it) => ({
+              name: it.nome,
+              value: Math.round(it.valor * 100) / 100,
+              qtd: it.qtd,
+              categoria: it.categoria,
+              itemStyle: { color: corGradiente(it.cor), shadowBlur: 16, shadowColor: hexA(it.cor, 0.5) },
+            })),
+          },
+        ],
+  };
+}
+
 function opcaoLinha(meses, mesSelecionado, series) {
   const rotulos = meses.map(nomeMesCurto);
   const iSel = meses.indexOf(mesSelecionado);
+  const arred = (v) => (v == null ? null : Math.round(v * 100) / 100);
   return {
     backgroundColor: "transparent",
     animationDuration: 1000,
@@ -241,7 +366,7 @@ function opcaoLinha(meses, mesSelecionado, series) {
       ...TOOLTIP,
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { color: "rgba(255,255,255,0.25)", type: "dashed" } },
-      valueFormatter: (v) => moeda.format(v),
+      valueFormatter: (v) => (v == null ? "—" : moeda.format(v)),
     },
     xAxis: {
       type: "category",
@@ -272,25 +397,26 @@ function opcaoLinha(meses, mesSelecionado, series) {
           name: s.nome,
           type: "line",
           smooth: 0.35,
+          smoothMonotone: "x",
           symbol: "circle",
           symbolSize: (v, p) => (p.dataIndex === iSel ? 11 : 7),
-          showSymbol: true,
-          data: s.valores.map((v) => Math.round(v * 100) / 100),
-          lineStyle: { width: 3, color: s.cor, shadowBlur: 14, shadowColor: hexA(s.cor, 0.7) },
+          connectNulls: false,
+          data: s.valores.map(arred),
+          lineStyle: { width: 3, color: s.cor, type: s.tracejado ? "dashed" : "solid", shadowBlur: 14, shadowColor: hexA(s.cor, 0.7) },
           itemStyle: { color: s.cor, borderColor: "#000", borderWidth: 2 },
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: hexA(s.cor, series.length > 1 ? 0.18 : 0.35) },
-              { offset: 1, color: hexA(s.cor, 0) },
-            ]),
-          },
+          areaStyle: s.tracejado
+            ? { color: hexA(s.cor, 0.05) }
+            : {
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: hexA(s.cor, series.length > 1 ? 0.18 : 0.35) },
+                  { offset: 1, color: hexA(s.cor, 0) },
+                ]),
+              },
           emphasis: { focus: "series" },
           markLine:
             idx === 0 && iSel >= 0
               ? {
-                  silent: true,
-                  symbol: "none",
-                  label: { show: false },
+                  silent: true, symbol: "none", label: { show: false },
                   lineStyle: { color: "rgba(255,255,255,0.22)", type: "dashed", width: 1 },
                   data: [{ xAxis: rotulos[iSel] }],
                 }
@@ -301,9 +427,7 @@ function opcaoLinha(meses, mesSelecionado, series) {
 }
 
 // Clique em qualquer ponto da área do gráfico de linha -> seleciona aquele mês
-function ligarCliqueNoMes(id, mesesAtuais) {
-  const chart = grafico(id);
-  chart.getZr().off("click");
+function cliqueNoMes(chart, mesesAtuais) {
   chart.getZr().on("click", (e) => {
     const ponto = [e.offsetX, e.offsetY];
     if (!chart.containPixel("grid", ponto)) return;
@@ -313,12 +437,12 @@ function ligarCliqueNoMes(id, mesesAtuais) {
   });
 }
 
-function renderLegenda(el, fatias, total, filtro, chaveData) {
+function renderLegenda(el, fatias, total, filtro) {
   el.innerHTML = fatias
     .map((f) => {
       const pct = total ? Math.round((f.valor / total) * 100) : 0;
       const classe = filtro === f.chave ? "ativo" : filtro ? "apagado" : "";
-      return `<button class="leg-item ${classe}" ${chaveData}="${escapar(f.chave)}" type="button">
+      return `<button class="leg-item ${classe}" data-chave="${escapar(f.chave)}" type="button">
         <span class="leg-dot" style="color:${f.cor}"></span>
         <span>${escapar(f.nome)}</span>
         <span class="leg-valor">${moeda.format(f.valor)}</span>
@@ -328,36 +452,79 @@ function renderLegenda(el, fatias, total, filtro, chaveData) {
     .join("");
 }
 
-/* ================= Alertas ================= */
-function calcularAlertas(tipo, itens, mesDe, grupoDe, nomeDoGrupo) {
-  const anterior = somarMes(estado.mes, -1);
-  const atualPorGrupo = agrupar(itens.filter((x) => mesDe(x) === estado.mes), grupoDe);
-  const anteriorPorGrupo = agrupar(itens.filter((x) => mesDe(x) === anterior), grupoDe);
-  const alertas = [];
-  atualPorGrupo.forEach((valor, grupo) => {
-    const antes = anteriorPorGrupo.get(grupo) || 0;
-    if (antes > 0 && valor - antes >= 0.01) {
-      const chave = `${tipo}|${estado.mes}|${grupo}|${valor.toFixed(2)}`;
-      if (!alertasFechados.includes(chave)) {
-        alertas.push({ chave, nome: nomeDoGrupo(grupo), valor, antes, dif: valor - antes, pct: ((valor - antes) / antes) * 100 });
-      }
-    }
-  });
-  return alertas.sort((a, b) => b.dif - a.dif);
+function fatiasPorCategoria(itens) {
+  const porCategoria = agrupar(itens, (x) => x.categoria);
+  return [...porCategoria]
+    .map(([c, v]) => ({ chave: c, nome: c, valor: v, cor: corCategoria(c) }))
+    .sort((a, b) => b.valor - a.valor);
 }
 
-function renderAlertas(el, alertas, verbo) {
-  const mesAnterior = nomeMes(somarMes(estado.mes, -1));
-  const assinatura = alertas.map((a) => a.chave).join(";");
+// Agrupa por item (descrição): nome, quantidade e valor
+function agruparItens(itens) {
+  const mapa = new Map();
+  itens.forEach((x) => {
+    const k = chaveItem(x.descricao || x.categoria);
+    const atual = mapa.get(k) || { chave: k, nome: x.descricao || x.categoria, categoria: x.categoria, qtd: 0, valor: 0, parcela: null };
+    atual.qtd += qtd(x);
+    atual.valor += x.valor;
+    if (x.tipo === "parcela") atual.parcela = x.totalParcelas ? `parcela ${x.numero}/${x.totalParcelas}` : "fixo mensal";
+    mapa.set(k, atual);
+  });
+  return mapa;
+}
+
+/* ================= Alertas ================= */
+function alertasPorValor(tipo, atuais, anteriores, grupoDe, nomeDoGrupo, verbo) {
+  const mesAnt = somarMes(estado.mes, -1);
+  const agora = agrupar(atuais, grupoDe);
+  const antes = agrupar(anteriores, grupoDe);
+  const lista = [];
+  agora.forEach((valor, grupo) => {
+    const v0 = antes.get(grupo) || 0;
+    if (v0 > 0 && valor - v0 >= 0.01) {
+      const pct = ((valor - v0) / v0) * 100;
+      lista.push({
+        chave: `${tipo}|${estado.mes}|${grupo}|${valor.toFixed(2)}`,
+        peso: valor - v0,
+        titulo: `${nomeDoGrupo(grupo)}: ${moeda.format(valor - v0)} a mais que em ${soMes(mesAnt)} (+${pct.toFixed(0)}%)`,
+        texto: `${verbo} ${moeda.format(valor)} em ${nomeMes(estado.mes)}, contra ${moeda.format(v0)} no mês anterior. Vale dar uma estudada nesse gasto ou segurar um pouco até o fim do mês.`,
+      });
+    }
+  });
+  return lista;
+}
+
+function alertasPorItem(tipo, atuais, anteriores) {
+  const mesAnt = somarMes(estado.mes, -1);
+  const agora = agruparItens(atuais.filter((x) => x.tipo !== "parcela"));
+  const antes = agruparItens(anteriores.filter((x) => x.tipo !== "parcela"));
+  const lista = [];
+  agora.forEach((it, k) => {
+    const a = antes.get(k);
+    if (a && a.qtd > 0 && it.qtd > a.qtd) {
+      lista.push({
+        chave: `${tipo}-item|${estado.mes}|${k}|${it.qtd}`,
+        peso: it.valor - a.valor,
+        titulo: `${it.nome}: ${it.qtd} compras em ${soMes(estado.mes)}, contra ${a.qtd} em ${soMes(mesAnt)}`,
+        texto: `Você comprou ${it.qtd - a.qtd} a mais que no mês passado e já gastou ${moeda.format(it.valor)} com ${it.nome} (antes: ${moeda.format(a.valor)}). Esse mês tu comprou um pouco a mais — vale segurar.`,
+      });
+    }
+  });
+  return lista;
+}
+
+function renderAlertas(el, alertas) {
+  const visiveis = alertas.filter((a) => !alertasFechados.includes(a.chave)).sort((a, b) => b.peso - a.peso);
+  const assinatura = visiveis.map((a) => a.chave).join(";");
   if (el.dataset.assinatura === assinatura) return;
   el.dataset.assinatura = assinatura;
-  el.innerHTML = alertas
+  el.innerHTML = visiveis
     .map(
       (a) => `<div class="alerta" role="alert">
         <div class="alerta-icone">!</div>
         <div class="alerta-texto">
-          <strong>${escapar(a.nome)}: ${moeda.format(a.dif)} a mais que em ${mesAnterior} (+${a.pct.toFixed(0)}%)</strong>
-          <span>${verbo} ${moeda.format(a.valor)} em ${nomeMes(estado.mes)}, contra ${moeda.format(a.antes)} no mês anterior. Vale dar uma estudada nesse gasto ou segurar um pouco até o fim do mês.</span>
+          <strong>${escapar(a.titulo)}</strong>
+          <span>${escapar(a.texto)}</span>
         </div>
         <button class="alerta-fechar" type="button" data-chave="${escapar(a.chave)}" aria-label="Fechar alerta">✕</button>
       </div>`
@@ -374,21 +541,17 @@ document.addEventListener("click", (e) => {
 });
 
 /* ================= Variação ================= */
-function mostrarVariacao(elValor, elSub, atual, anterior) {
-  elValor.classList.remove("sobe", "desce");
-  if (!anterior) {
-    elValor.textContent = "—";
-    elSub.textContent = "sem gastos no mês anterior";
-    return;
-  }
+function textoVariacao(atual, anterior) {
+  if (!anterior) return { texto: "—", classe: "", sub: "sem valor no mês anterior" };
   const pct = ((atual - anterior) / anterior) * 100;
-  const sinal = pct > 0 ? "+" : "";
-  elValor.textContent = `${sinal}${pct.toFixed(0)}%`;
-  elValor.classList.add(pct > 0 ? "sobe" : "desce");
-  elSub.textContent = `${pct > 0 ? "a mais" : "a menos"} que ${moeda.format(anterior)}`;
+  return {
+    texto: `${pct > 0 ? "+" : ""}${pct.toFixed(0)}%`,
+    classe: pct > 0 ? "sobe" : pct < 0 ? "desce" : "",
+    sub: `${pct > 0 ? "a mais" : pct < 0 ? "a menos" : "igual"} que ${moeda.format(anterior)}`,
+  };
 }
 
-/* ================= Chips de categoria ================= */
+/* ================= Seletores (chips e bancos) ================= */
 function renderChips(container, selecionada, aoSelecionar) {
   container.innerHTML =
     categorias()
@@ -427,15 +590,16 @@ function renderChips(container, selecionada, aoSelecionar) {
   };
 }
 
-/* ================= Página: Início ================= */
-function fatiasInicio(gastosDoMes) {
-  const porCategoria = agrupar(gastosDoMes, (g) => g.categoria);
-  return categorias()
-    .filter((c) => porCategoria.get(c))
-    .map((c) => ({ chave: c, nome: c, valor: porCategoria.get(c), cor: corCategoria(c) }))
-    .sort((a, b) => b.valor - a.valor);
+function renderSegBancos(container, opcoes, selecionado) {
+  container.innerHTML = opcoes
+    .map(
+      (b) => `<button type="button" class="seg-banco ${selecionado === b.id ? "ativo" : ""}" data-banco="${b.id}" style="--c:${b.cor}">
+        <span class="chip-dot"></span>${b.nome}</button>`
+    )
+    .join("");
 }
 
+/* ================= Página: Início ================= */
 function renderInicio() {
   const doMes = gastos.filter((g) => mesDoGasto(g) === estado.mes);
   const doAnterior = gastos.filter((g) => mesDoGasto(g) === somarMes(estado.mes, -1));
@@ -444,15 +608,18 @@ function renderInicio() {
   // Cards
   $("i-total").textContent = moeda.format(total);
   $("i-total-sub").textContent = capitalizar(nomeMes(estado.mes));
-  mostrarVariacao($("i-var"), $("i-var-sub"), total, somar(doAnterior));
+  const v = textoVariacao(total, somar(doAnterior));
+  $("i-var").textContent = v.texto;
+  $("i-var").className = `stat-value ${v.classe}`;
+  $("i-var-sub").textContent = v.sub;
   $("i-qtde").textContent = doMes.length;
-  const fatias = fatiasInicio(doMes);
+  const fatias = fatiasPorCategoria(doMes);
   $("i-maior").textContent = fatias[0]?.nome || "—";
   $("i-maior-sub").textContent = fatias[0] ? moeda.format(fatias[0].valor) : "sem gastos";
 
   // Pizza + legenda
   grafico("pizza-inicio").setOption(opcaoPizza(fatias, total, estado.filtroCategoria), true);
-  renderLegenda($("legenda-inicio"), fatias, total, estado.filtroCategoria, "data-cat");
+  renderLegenda($("legenda-inicio"), fatias, total, estado.filtroCategoria);
 
   // Linha
   const meses = mesesDoGrafico();
@@ -478,16 +645,21 @@ function renderInicio() {
   const lista = doMes
     .filter((g) => !estado.filtroCategoria || g.categoria === estado.filtroCategoria)
     .sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm - a.criadoEm);
-  $("lista-inicio-titulo").textContent =
-    `Gastos de ${nomeMes(estado.mes).split(" de ")[0]}` + (estado.filtroCategoria ? ` · ${estado.filtroCategoria}` : "");
+  $("lista-inicio-titulo").textContent = `Gastos de ${soMes(estado.mes)}` + (estado.filtroCategoria ? ` · ${estado.filtroCategoria}` : "");
   $("lista-inicio").innerHTML = lista
     .map((g) => {
       const cor = corCategoria(g.categoria);
+      const banco = bancoPorId(g.banco || "");
+      const q = qtd(g);
       return `<li class="item">
         <div class="item-icone" style="--c:${cor}">${escapar(g.categoria.charAt(0).toUpperCase())}</div>
         <div class="item-info">
-          <div class="item-titulo">${escapar(g.descricao || g.categoria)}</div>
-          <div class="item-meta"><span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span>${formatarData(g.data)}</div>
+          <div class="item-titulo">${q > 1 ? `${q}× ` : ""}${escapar(g.descricao || g.categoria)}</div>
+          <div class="item-meta">
+            <span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span>
+            <span class="tag" style="--c:${banco.cor}">${banco.nome}</span>
+            ${formatarData(g.data)}
+          </div>
         </div>
         <div class="item-valor">${moeda.format(g.valor)}</div>
         <button class="btn-excluir" type="button" data-id="${g.id}" aria-label="Excluir gasto"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
@@ -496,18 +668,21 @@ function renderInicio() {
     .join("");
   $("vazio-inicio").hidden = lista.length > 0;
 
-  // Chips do formulário
+  // Formulário
   renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
     estado.categoriaGasto = cat;
     renderInicio();
   });
+  renderSegBancos($("seg-cartao-gasto"), [SEM_CARTAO, ...BANCOS], estado.cartaoGasto);
+  const nomes = new Map();
+  gastos.forEach((g) => g.descricao && nomes.set(chaveItem(g.descricao), g.descricao));
+  $("itens-conhecidos").innerHTML = [...nomes.values()].map((n) => `<option value="${escapar(n)}">`).join("");
 
-  // Alertas
-  renderAlertas(
-    $("alertas-inicio"),
-    calcularAlertas("gasto", gastos, mesDoGasto, (g) => g.categoria, (c) => c),
-    "Você gastou"
-  );
+  // Alertas: categorias e itens que subiram
+  renderAlertas($("alertas-inicio"), [
+    ...alertasPorValor("gasto", doMes, doAnterior, (g) => g.categoria, (c) => c, "Você gastou"),
+    ...alertasPorItem("gasto", doMes, doAnterior),
+  ]);
 }
 
 function alternarFiltroCategoria(cat) {
@@ -516,51 +691,48 @@ function alternarFiltroCategoria(cat) {
 }
 
 /* ================= Página: Faturas ================= */
-function fatiasFaturas(doMes) {
-  const porBanco = agrupar(doMes, (f) => f.banco);
-  return BANCOS.filter((b) => porBanco.get(b.id)).map((b) => ({ chave: b.id, nome: b.nome, valor: porBanco.get(b.id), cor: b.cor }));
-}
-
 function renderFaturas() {
-  const doMes = faturas.filter((f) => mesDaFatura(f) === estado.mes);
-  const doAnterior = faturas.filter((f) => mesDaFatura(f) === somarMes(estado.mes, -1));
+  const mesAnt = somarMes(estado.mes, -1);
+  const doMes = itensDaFatura(estado.mes);
+  const doAnterior = itensDaFatura(mesAnt);
   const total = somar(doMes);
   const filtroNome = estado.filtroBanco ? bancoPorId(estado.filtroBanco).nome : null;
 
-  // Cartões dos bancos
+  // Cartões dos bancos (clicar abre a página do banco)
   $("bancos-cards").innerHTML = BANCOS.map((b) => {
-    const valor = somar(doMes.filter((f) => f.banco === b.id));
-    const antes = somar(doAnterior.filter((f) => f.banco === b.id));
+    const itens = doMes.filter((i) => i.banco === b.id);
+    const valor = somar(itens);
+    const antes = somar(doAnterior.filter((i) => i.banco === b.id));
     let variacao = "sem fatura no mês anterior";
     if (antes) {
       const pct = ((valor - antes) / antes) * 100;
       variacao = `${pct > 0 ? "▲ +" : "▼ "}${pct.toFixed(0)}% vs. ${moeda.format(antes)}`;
     }
-    const classe = estado.filtroBanco === b.id ? "ativo" : estado.filtroBanco ? "apagado" : "";
-    return `<button type="button" class="banco-card ${classe}" data-banco="${b.id}" style="--c:${b.cor};--c2:${b.cor2}">
+    const nParc = itens.filter((i) => i.tipo === "parcela").length;
+    const nComp = itens.length - nParc;
+    return `<a href="#/banco/${b.id}" class="banco-card" style="--c:${b.cor};--c2:${b.cor2}">
       <span class="banco-chip-card"></span>
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label">Fatura de ${nomeMes(estado.mes).split(" de ")[0]}</span>
+      <span class="banco-label">Fatura de ${soMes(estado.mes)}</span>
       <span class="banco-valor">${moeda.format(valor)}</span>
       <span class="banco-var">${variacao}</span>
-    </button>`;
+      <span class="banco-abrir">${nComp} ${nComp === 1 ? "compra" : "compras"} · ${nParc} ${nParc === 1 ? "parcela" : "parcelas"} — ver detalhes
+        <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></span>
+    </a>`;
   }).join("");
 
   // Pizza + legenda
-  const fatias = fatiasFaturas(doMes);
-  grafico("pizza-faturas").setOption(opcaoPizza(fatias, total, filtroNome), true);
-  renderLegenda($("legenda-faturas"), fatias, total, estado.filtroBanco, "data-banco");
+  const porBanco = agrupar(doMes, (i) => i.banco);
+  const fatias = BANCOS.filter((b) => porBanco.get(b.id)).map((b) => ({ chave: b.id, nome: b.nome, valor: porBanco.get(b.id), cor: b.cor }));
+  grafico("pizza-faturas").setOption(opcaoPizza(fatias, total, estado.filtroBanco), true);
+  renderLegenda($("legenda-faturas"), fatias, total, estado.filtroBanco);
 
   // Linha
   const meses = mesesDoGrafico();
   const bancos = estado.filtroBanco
     ? [bancoPorId(estado.filtroBanco)]
-    : BANCOS.filter((b) => faturas.some((f) => f.banco === b.id && meses.includes(mesDaFatura(f))));
-  const series = bancos.map((b) => ({
-    nome: b.nome,
-    cor: b.cor,
-    valores: meses.map((m) => somar(faturas.filter((f) => f.banco === b.id && mesDaFatura(f) === m))),
-  }));
+    : BANCOS.filter((b) => meses.some((m) => totalDaFatura(m, b.id) > 0));
+  const series = bancos.map((b) => ({ nome: b.nome, cor: b.cor, valores: meses.map((m) => totalDaFatura(m, b.id)) }));
   grafico("linha-faturas").setOption(opcaoLinha(meses, estado.mes, series), true);
 
   const chip = $("filtro-faturas");
@@ -571,45 +743,62 @@ function renderFaturas() {
     chip.innerHTML = `Filtrando: ${filtroNome} <button type="button" aria-label="Limpar filtro">✕</button>`;
   }
 
-  // Lista
-  const lista = doMes
-    .filter((f) => !estado.filtroBanco || f.banco === estado.filtroBanco)
-    .sort((a, b) => b.criadoEm - a.criadoEm);
-  $("lista-faturas-titulo").textContent =
-    `Faturas de ${nomeMes(estado.mes).split(" de ")[0]}` + (filtroNome ? ` · ${filtroNome}` : "");
-  $("lista-faturas").innerHTML = lista
-    .map((f) => {
-      const b = bancoPorId(f.banco);
-      const corCat = corCategoria(f.categoria);
-      return `<li class="item">
+  // Formulário de parcelamentos
+  renderSegBancos($("seg-bancos"), BANCOS, estado.bancoParcela);
+  renderChips($("chips-parcela"), estado.categoriaParcela, (cat) => {
+    estado.categoriaParcela = cat;
+    renderFaturas();
+  });
+  if (!$("p-inicio").value) $("p-inicio").value = estado.mes;
+  atualizarResumoParcela();
+
+  // Lista de parcelamentos
+  const ativos = parcelamentos
+    .filter((p) => !p.parcelas || diferencaMeses(p.mesInicio, estado.mes) < p.parcelas)
+    .sort((a, b) => a.banco.localeCompare(b.banco) || b.valor - a.valor);
+  $("lista-parcelas").innerHTML = ativos
+    .map((p) => {
+      const b = bancoPorId(p.banco);
+      const n = parcelaNoMes(p, estado.mes);
+      let detalhe;
+      let progresso = "";
+      let restante = "";
+      if (p.parcelas) {
+        const pagas = Math.max(0, Math.min(p.parcelas, diferencaMeses(p.mesInicio, estado.mes) + 1));
+        const faltam = p.parcelas - pagas;
+        const fim = somarMes(p.mesInicio, p.parcelas - 1);
+        detalhe = n
+          ? `parcela ${n} de ${p.parcelas} · termina em ${nomeMesCurto(fim)}`
+          : `começa em ${nomeMesCurto(p.mesInicio)} · ${p.parcelas} parcelas`;
+        progresso = `<div class="progresso" style="--c:${b.cor}"><span style="width:${(pagas / p.parcelas) * 100}%"></span></div>`;
+        restante = `<small>${faltam ? `faltam ${moeda.format(faltam * p.valor)}` : "última parcela"}</small>`;
+      } else {
+        detalhe = n ? `fixo mensal desde ${nomeMesCurto(p.mesInicio)}` : `fixo mensal a partir de ${nomeMesCurto(p.mesInicio)}`;
+      }
+      return `<li class="item parcela">
         <div class="item-icone" style="--c:${b.cor}">${b.letra}</div>
         <div class="item-info">
-          <div class="item-titulo">${escapar(f.descricao || f.categoria)}</div>
-          <div class="item-meta"><span class="tag" style="--c:${b.cor}">${b.nome}</span><span class="tag" style="--c:${corCat}">${escapar(f.categoria)}</span></div>
+          <div class="item-titulo">${escapar(p.descricao)}</div>
+          <div class="item-meta">
+            <span class="tag" style="--c:${b.cor}">${b.nome}</span>
+            <span class="tag" style="--c:${corCategoria(p.categoria)}">${escapar(p.categoria)}</span>
+            ${detalhe}
+          </div>
+          ${progresso}
         </div>
-        <div class="item-valor">${moeda.format(f.valor)}</div>
-        <button class="btn-excluir" type="button" data-id="${f.id}" aria-label="Excluir lançamento"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+        <div class="item-valor">${moeda.format(p.valor)}<small>por mês</small>${restante}</div>
+        <button class="btn-excluir" type="button" data-id="${p.id}" aria-label="Excluir parcelamento"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
       </li>`;
     })
     .join("");
-  $("vazio-faturas").hidden = lista.length > 0;
+  $("vazio-parcelas").hidden = ativos.length > 0;
+  const totalParc = totalParcelasNoMes(estado.mes);
+  $("parcelas-total").textContent = totalParc ? `${moeda.format(totalParc)} em ${soMes(estado.mes)}` : "";
 
-  // Formulário
-  $("seg-bancos").innerHTML = BANCOS.map(
-    (b) => `<button type="button" class="seg-banco ${estado.bancoFatura === b.id ? "ativo" : ""}" data-banco="${b.id}" style="--c:${b.cor}">
-      <span class="chip-dot"></span>${b.nome}</button>`
-  ).join("");
-  renderChips($("chips-fatura"), estado.categoriaFatura, (cat) => {
-    estado.categoriaFatura = cat;
-    renderFaturas();
-  });
-  if (!$("f-mes").value) $("f-mes").value = estado.mes;
-
-  // Alertas
+  // Alertas por banco
   renderAlertas(
     $("alertas-faturas"),
-    calcularAlertas("fatura", faturas, mesDaFatura, (f) => f.banco, (id) => `Fatura ${bancoPorId(id).nome}`),
-    "A fatura ficou em"
+    alertasPorValor("fatura", doMes, doAnterior, (i) => i.banco, (id) => `Fatura ${bancoPorId(id).nome}`, "A fatura ficou em")
   );
 }
 
@@ -618,32 +807,170 @@ function alternarFiltroBanco(id) {
   renderFaturas();
 }
 
+function atualizarResumoParcela() {
+  const valor = lerValor($("p-valor").value);
+  const n = parseInt($("p-parcelas").value, 10);
+  const inicio = $("p-inicio").value;
+  const el = $("p-resumo");
+  if (!(valor > 0) || !inicio) {
+    el.textContent = 'Deixe "Parcelas" vazio para um valor fixo sem fim (ex.: assinatura).';
+    return;
+  }
+  el.textContent =
+    n > 0
+      ? `${n}× de ${moeda.format(valor)} = ${moeda.format(n * valor)} · de ${nomeMesCurto(inicio)} até ${nomeMesCurto(somarMes(inicio, n - 1))}`
+      : `${moeda.format(valor)} todo mês a partir de ${nomeMesCurto(inicio)}, sem data para acabar`;
+}
+
+/* ================= Página: Banco ================= */
+function renderBanco() {
+  const b = bancoPorId(estado.bancoAberto);
+  const mesAnt = somarMes(estado.mes, -1);
+  const itens = itensDaFatura(estado.mes, b.id);
+  const anteriores = itensDaFatura(mesAnt, b.id);
+  const total = somar(itens);
+  const compras = itens.filter((i) => i.tipo === "compra");
+  const parcelas = itens.filter((i) => i.tipo === "parcela");
+  const v = textoVariacao(total, somar(anteriores));
+
+  $("titulo-pagina").textContent = b.nome;
+  $("sub-pagina").textContent = "Tudo o que entrou nesta fatura";
+
+  // Destaque
+  const hero = $("banco-hero");
+  hero.style.setProperty("--c", b.cor);
+  hero.style.setProperty("--c2", b.cor2);
+  hero.innerHTML = `
+    <div class="hero-principal">
+      <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
+      <span class="banco-label">Fatura de ${nomeMes(estado.mes)}</span>
+      <div class="banco-valor">${moeda.format(total)}</div>
+    </div>
+    <div class="hero-mini"><span>Compras</span><strong>${moeda.format(somar(compras))}</strong></div>
+    <div class="hero-mini"><span>Parcelas e fixos</span><strong>${moeda.format(somar(parcelas))}</strong></div>
+    <div class="hero-mini"><span>Vs. ${soMes(mesAnt)}</span><strong class="${v.classe}">${v.texto}</strong></div>`;
+
+  // Pizza por categoria
+  const fatias = fatiasPorCategoria(itens);
+  if (estado.filtroCatBanco && !fatias.some((f) => f.chave === estado.filtroCatBanco)) estado.filtroCatBanco = null;
+  grafico("pizza-banco").setOption(opcaoPizza(fatias, total, estado.filtroCatBanco, "total da fatura"), true);
+  renderLegenda($("legenda-banco"), fatias, total, estado.filtroCatBanco);
+
+  // Itens (subcategorias) da categoria escolhida, ou de todas
+  const filtrados = estado.filtroCatBanco ? itens.filter((i) => i.categoria === estado.filtroCatBanco) : itens;
+  const grupos = [...agruparItens(filtrados).values()].sort((a, b2) => b2.valor - a.valor);
+  const corBase = estado.filtroCatBanco ? corCategoria(estado.filtroCatBanco) : null;
+  // Cada item ganha uma cor própria, começando pela cor da categoria
+  const inicioPaleta = estado.filtroCatBanco ? Math.max(categorias().indexOf(estado.filtroCatBanco), 0) : 0;
+  const tons = (i) => PALETA[(inicioPaleta + i) % PALETA.length];
+  grafico("itens-banco").setOption(opcaoItens(grupos.map((g, i) => ({ ...g, cor: tons(i) }))), true);
+  $("itens-banco-titulo").textContent = estado.filtroCatBanco ? `Itens de ${estado.filtroCatBanco}` : "Todos os itens";
+  const chip = $("filtro-banco");
+  chip.hidden = !estado.filtroCatBanco;
+  if (estado.filtroCatBanco) {
+    chip.style.borderColor = corBase;
+    chip.innerHTML = `${escapar(estado.filtroCatBanco)} <button type="button" aria-label="Ver todas as categorias">✕</button>`;
+  }
+
+  // Linha: meses passados + parcelas futuras já comprometidas
+  const passados = mesesDoGrafico();
+  const ultimo = passados[passados.length - 1];
+  const futuros = Array.from({ length: MESES_FUTUROS }, (_, i) => somarMes(ultimo, i + 1));
+  const meses = [...passados, ...futuros];
+  grafico("linha-banco").setOption(
+    opcaoLinha(meses, estado.mes, [
+      { nome: "Fatura", cor: b.cor, valores: meses.map((m, i) => (i < passados.length ? totalDaFatura(m, b.id) : null)) },
+      {
+        nome: "Parcelas já comprometidas",
+        cor: "#ffffff",
+        tracejado: true,
+        valores: meses.map((m, i) => (i < passados.length - 1 ? null : i === passados.length - 1 ? totalDaFatura(m, b.id) : totalParcelasNoMes(m, b.id))),
+      },
+    ]),
+    true
+  );
+  linhaBancoMeses = meses;
+
+  // Tabela de itens
+  const anterioresPorItem = agruparItens(anteriores);
+  $("tabela-banco-titulo").textContent =
+    `Itens da fatura de ${soMes(estado.mes)}` + (estado.filtroCatBanco ? ` · ${estado.filtroCatBanco}` : "");
+  $("tabela-banco").innerHTML = grupos.length
+    ? `<thead><tr><th>Item</th><th>Categoria</th><th class="num">Qtd</th><th class="num">Total</th><th class="num">Vs. ${soMes(mesAnt)}</th></tr></thead>
+       <tbody>${grupos
+         .map((g) => {
+           const ant = anterioresPorItem.get(g.chave);
+           let delta = `<span class="delta" style="color:#8a8fa3">novo</span>`;
+           if (g.parcela) delta = `<span class="delta" style="color:#8a8fa3">${g.parcela}</span>`;
+           else if (ant) {
+             const dq = g.qtd - ant.qtd;
+             delta =
+               dq > 0
+                 ? `<span class="delta sobe">+${dq} compra${dq > 1 ? "s" : ""}</span>`
+                 : dq < 0
+                   ? `<span class="delta desce">${dq} compra${dq < -1 ? "s" : ""}</span>`
+                   : `<span class="delta" style="color:#8a8fa3">igual</span>`;
+           }
+           const cor = corCategoria(g.categoria);
+           return `<tr>
+             <td><span class="item-nome" style="--c:${cor}"><i></i>${escapar(g.nome)}</span></td>
+             <td><span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span></td>
+             <td class="num">${g.qtd}</td>
+             <td class="num">${moeda.format(g.valor)}</td>
+             <td class="num">${delta}</td>
+           </tr>`;
+         })
+         .join("")}</tbody>`
+    : "";
+  $("vazio-banco").hidden = grupos.length > 0;
+
+  // Alertas do banco: categorias e itens que subiram
+  renderAlertas($("alertas-banco"), [
+    ...alertasPorValor(`banco-${b.id}`, itens, anteriores, (i) => i.categoria, (c) => `${c} no ${b.nome}`, "Você gastou"),
+    ...alertasPorItem(`banco-${b.id}`, itens, anteriores),
+  ]);
+}
+let linhaBancoMeses = [];
+
 /* ================= Navegação e mês ================= */
 function render() {
   $("mes-texto").textContent = capitalizar(nomeMes(estado.mes));
   $("mes-input").value = estado.mes;
   $("mes-hoje").hidden = estado.mes === mesDeHoje();
   if (estado.pagina === "inicio") renderInicio();
-  else renderFaturas();
+  else if (estado.pagina === "faturas") renderFaturas();
+  else renderBanco();
 }
 
 function mudarMes(mes) {
   if (!mes || mes === estado.mes) return;
   estado.mes = mes;
-  $("f-mes").value = mes;
   render();
 }
 
 function irParaPagina() {
-  const pagina = location.hash.replace("#/", "") === "faturas" ? "faturas" : "inicio";
+  const partes = location.hash.replace("#/", "").split("/");
+  let pagina = "inicio";
+  if (partes[0] === "faturas") pagina = "faturas";
+  if (partes[0] === "banco" && BANCOS.some((b) => b.id === partes[1])) {
+    pagina = "banco";
+    if (estado.bancoAberto !== partes[1]) estado.filtroCatBanco = null;
+    estado.bancoAberto = partes[1];
+  }
   estado.pagina = pagina;
-  $("page-inicio").hidden = pagina !== "inicio";
-  $("page-faturas").hidden = pagina !== "faturas";
-  document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("ativo", a.dataset.page === pagina));
-  $("titulo-pagina").textContent = pagina === "inicio" ? "Visão geral" : "Faturas";
-  $("sub-pagina").textContent =
-    pagina === "inicio" ? "Seus gastos por categoria, mês a mês" : "PicPay, Inter e C6 Bank num lugar só";
-  document.title = pagina === "inicio" ? "Controle de Finanças" : "Faturas · Controle de Finanças";
+  ["inicio", "faturas", "banco"].forEach((p) => ($(`page-${p}`).hidden = pagina !== p));
+  document.querySelectorAll(".nav-link").forEach((a) =>
+    a.classList.toggle("ativo", a.dataset.page === (pagina === "banco" ? "faturas" : pagina))
+  );
+  const titulos = {
+    inicio: ["Visão geral", "Seus gastos por categoria, mês a mês"],
+    faturas: ["Faturas", "PicPay, Inter e C6 Bank num lugar só"],
+    banco: ["", ""],
+  };
+  $("titulo-pagina").textContent = titulos[pagina][0];
+  $("sub-pagina").textContent = titulos[pagina][1];
+  document.title = pagina === "inicio" ? "Controle de Finanças" : `${pagina === "banco" ? bancoPorId(estado.bancoAberto).nome : "Faturas"} · Controle de Finanças`;
+  window.scrollTo(0, 0);
   render();
   Object.values(graficos).forEach((g) => g.resize());
 }
@@ -662,27 +989,47 @@ window.addEventListener("hashchange", irParaPagina);
 window.addEventListener("resize", () => Object.values(graficos).forEach((g) => g.resize()));
 
 /* ================= Eventos: Início ================= */
-grafico("pizza-inicio").on("click", (p) => p.name && alternarFiltroCategoria(p.name));
-ligarCliqueNoMes("linha-inicio", mesesDoGrafico);
+aoCriarGrafico["pizza-inicio"] = (c) => c.on("click", (p) => p.name && alternarFiltroCategoria(p.name));
+aoCriarGrafico["linha-inicio"] = (c) => cliqueNoMes(c, mesesDoGrafico);
 $("legenda-inicio").onclick = (e) => {
   const item = e.target.closest(".leg-item");
-  if (item) alternarFiltroCategoria(item.dataset.cat);
+  if (item) alternarFiltroCategoria(item.dataset.chave);
 };
 $("filtro-inicio").onclick = (e) => {
   if (e.target.closest("button")) alternarFiltroCategoria(estado.filtroCategoria);
 };
+$("seg-cartao-gasto").onclick = (e) => {
+  const btn = e.target.closest(".seg-banco");
+  if (!btn) return;
+  estado.cartaoGasto = btn.dataset.banco;
+  renderSegBancos($("seg-cartao-gasto"), [SEM_CARTAO, ...BANCOS], estado.cartaoGasto);
+};
+// Ao escolher um item já usado, sugere a mesma categoria
+$("g-descricao").addEventListener("change", () => {
+  const k = chaveItem($("g-descricao").value);
+  const anterior = [...gastos].reverse().find((g) => chaveItem(g.descricao) === k);
+  if (anterior && !estado.categoriaGasto) {
+    estado.categoriaGasto = anterior.categoria;
+    renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
+      estado.categoriaGasto = cat;
+      renderInicio();
+    });
+  }
+});
 
 $("form-gasto").addEventListener("submit", (e) => {
   e.preventDefault();
-  const campos = { descricao: $("g-descricao"), valor: $("g-valor"), data: $("g-data") };
+  const campos = { descricao: $("g-descricao"), valor: $("g-valor"), qtd: $("g-qtd"), data: $("g-data") };
   Object.values(campos).forEach((c) => c.classList.remove("invalido"));
   $("chips-gasto").classList.remove("invalido");
 
   const valor = lerValor(campos.valor.value);
+  const quantidade = parseInt(campos.qtd.value, 10);
   const erros = [];
   if (!estado.categoriaGasto) erros.push($("chips-gasto"));
   if (!campos.descricao.value.trim()) erros.push(campos.descricao);
   if (!(valor > 0)) erros.push(campos.valor);
+  if (!(quantidade >= 1)) erros.push(campos.qtd);
   if (!campos.data.value) erros.push(campos.data);
 
   if (erros.length) {
@@ -701,19 +1048,23 @@ $("form-gasto").addEventListener("submit", (e) => {
     categoria: estado.categoriaGasto,
     descricao: campos.descricao.value.trim(),
     valor,
+    quantidade,
     data: campos.data.value,
+    banco: estado.cartaoGasto || null,
     criadoEm: Date.now(),
   });
   gravar(CHAVES.gastos, gastos);
 
   const mesLancado = campos.data.value.slice(0, 7);
+  const ondeFoi = estado.cartaoGasto ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome}` : "";
   campos.descricao.value = "";
   campos.valor.value = "";
+  campos.qtd.value = "1";
   if (mesLancado !== estado.mes) {
-    mostrarToast(`Gasto cadastrado em ${nomeMes(mesLancado)}.`);
+    mostrarToast(`Gasto cadastrado${ondeFoi} em ${nomeMes(mesLancado)}.`);
     estado.mes = mesLancado;
   } else {
-    mostrarToast("Gasto cadastrado!");
+    mostrarToast(`Gasto cadastrado${ondeFoi}!`);
   }
   render();
   campos.descricao.focus();
@@ -729,18 +1080,12 @@ $("lista-inicio").onclick = (e) => {
 };
 
 /* ================= Eventos: Faturas ================= */
-grafico("pizza-faturas").on("click", (p) => {
-  const b = BANCOS.find((x) => x.nome === p.name);
-  if (b) alternarFiltroBanco(b.id);
-});
-ligarCliqueNoMes("linha-faturas", mesesDoGrafico);
+aoCriarGrafico["pizza-faturas"] = (c) =>
+  c.on("click", (p) => p.data?.chave && alternarFiltroBanco(p.data.chave));
+aoCriarGrafico["linha-faturas"] = (c) => cliqueNoMes(c, mesesDoGrafico);
 $("legenda-faturas").onclick = (e) => {
   const item = e.target.closest(".leg-item");
-  if (item) alternarFiltroBanco(item.dataset.banco);
-};
-$("bancos-cards").onclick = (e) => {
-  const card = e.target.closest(".banco-card");
-  if (card) alternarFiltroBanco(card.dataset.banco);
+  if (item) alternarFiltroBanco(item.dataset.chave);
 };
 $("filtro-faturas").onclick = (e) => {
   if (e.target.closest("button")) alternarFiltroBanco(estado.filtroBanco);
@@ -748,66 +1093,83 @@ $("filtro-faturas").onclick = (e) => {
 $("seg-bancos").onclick = (e) => {
   const btn = e.target.closest(".seg-banco");
   if (!btn) return;
-  estado.bancoFatura = btn.dataset.banco;
+  estado.bancoParcela = btn.dataset.banco;
   $("seg-bancos").classList.remove("invalido");
-  renderFaturas();
+  renderSegBancos($("seg-bancos"), BANCOS, estado.bancoParcela);
 };
+["p-valor", "p-parcelas", "p-inicio"].forEach((id) => $(id).addEventListener("input", atualizarResumoParcela));
 
-$("form-fatura").addEventListener("submit", (e) => {
+$("form-parcela").addEventListener("submit", (e) => {
   e.preventDefault();
-  const campos = { descricao: $("f-descricao"), valor: $("f-valor"), mes: $("f-mes") };
+  const campos = { descricao: $("p-descricao"), valor: $("p-valor"), parcelas: $("p-parcelas"), inicio: $("p-inicio") };
   Object.values(campos).forEach((c) => c.classList.remove("invalido"));
-  $("chips-fatura").classList.remove("invalido");
-  $("seg-bancos").classList.remove("invalido");
+  ["chips-parcela", "seg-bancos"].forEach((id) => $(id).classList.remove("invalido"));
 
   const valor = lerValor(campos.valor.value);
+  const textoParcelas = campos.parcelas.value.trim();
+  const parcelas = textoParcelas ? parseInt(textoParcelas, 10) : null;
   const erros = [];
-  if (!estado.bancoFatura) erros.push($("seg-bancos"));
-  if (!estado.categoriaFatura) erros.push($("chips-fatura"));
+  if (!estado.bancoParcela) erros.push($("seg-bancos"));
+  if (!estado.categoriaParcela) erros.push($("chips-parcela"));
   if (!campos.descricao.value.trim()) erros.push(campos.descricao);
   if (!(valor > 0)) erros.push(campos.valor);
-  if (!campos.mes.value) erros.push(campos.mes);
+  if (textoParcelas && !(parcelas >= 1)) erros.push(campos.parcelas);
+  if (!campos.inicio.value) erros.push(campos.inicio);
 
   if (erros.length) {
     erros.forEach((el) => el.classList.add("invalido"));
-    $("f-erro").textContent = !estado.bancoFatura
+    $("p-erro").textContent = !estado.bancoParcela
       ? "Escolha o banco."
-      : !estado.categoriaFatura
+      : !estado.categoriaParcela
         ? "Escolha uma categoria."
         : "Preencha os campos destacados.";
     return;
   }
-  $("f-erro").textContent = "";
+  $("p-erro").textContent = "";
 
-  faturas.push({
+  parcelamentos.push({
     id: novoId(),
-    banco: estado.bancoFatura,
-    categoria: estado.categoriaFatura,
+    banco: estado.bancoParcela,
+    categoria: estado.categoriaParcela,
     descricao: campos.descricao.value.trim(),
     valor,
-    mes: campos.mes.value,
+    parcelas,
+    mesInicio: campos.inicio.value,
     criadoEm: Date.now(),
   });
-  gravar(CHAVES.faturas, faturas);
-
+  gravar(CHAVES.parcelamentos, parcelamentos);
+  mostrarToast(`Lançado nas faturas do ${bancoPorId(estado.bancoParcela).nome}!`);
   campos.descricao.value = "";
   campos.valor.value = "";
-  if (campos.mes.value !== estado.mes) estado.mes = campos.mes.value;
-  mostrarToast(`Lançado na fatura ${bancoPorId(estado.bancoFatura).nome}!`);
+  campos.parcelas.value = "";
   render();
-  campos.descricao.focus();
 });
 
-$("lista-faturas").onclick = (e) => {
+$("lista-parcelas").onclick = (e) => {
   const btn = e.target.closest(".btn-excluir");
-  if (!btn || !confirm("Excluir este lançamento da fatura?")) return;
-  faturas = faturas.filter((f) => f.id !== btn.dataset.id);
-  gravar(CHAVES.faturas, faturas);
+  if (!btn || !confirm("Excluir este parcelamento de todas as faturas?")) return;
+  parcelamentos = parcelamentos.filter((p) => p.id !== btn.dataset.id);
+  gravar(CHAVES.parcelamentos, parcelamentos);
   render();
-  mostrarToast("Lançamento excluído.");
+  mostrarToast("Parcelamento excluído.");
+};
+
+/* ================= Eventos: Banco ================= */
+function alternarCatBanco(cat) {
+  estado.filtroCatBanco = estado.filtroCatBanco === cat ? null : cat;
+  renderBanco();
+}
+aoCriarGrafico["pizza-banco"] = (c) => c.on("click", (p) => p.data?.chave && alternarCatBanco(p.data.chave));
+aoCriarGrafico["linha-banco"] = (c) => cliqueNoMes(c, () => linhaBancoMeses);
+$("legenda-banco").onclick = (e) => {
+  const item = e.target.closest(".leg-item");
+  if (item) alternarCatBanco(item.dataset.chave);
+};
+$("filtro-banco").onclick = (e) => {
+  if (e.target.closest("button")) alternarCatBanco(estado.filtroCatBanco);
 };
 
 /* ================= Início ================= */
 $("g-data").value = hojeISO();
-$("f-mes").value = estado.mes;
+$("p-inicio").value = estado.mes;
 irParaPagina();
