@@ -64,6 +64,8 @@ const estado = {
   filtroCatBanco: null,
   categoriaGasto: null,
   cartaoGasto: "",
+  formaGasto: "avista",
+  jurosGasto: false,
   categoriaParcela: null,
   bancoParcela: null,
 };
@@ -148,7 +150,8 @@ function hexA(hex, a) {
 function novoId() {
   return crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
 }
-const qtd = (x) => Number(x.quantidade) || 1;
+const qtd = (x) => (x.quantidade == null ? 1 : Number(x.quantidade) || 0);
+const arredondar = (v) => Math.round(v * 100) / 100;
 const mesDoGasto = (g) => g.data.slice(0, 7);
 
 // "Monster ", "monster" e "MONSTER" contam como o mesmo item
@@ -190,9 +193,24 @@ function parcelaNoMes(p, mes) {
 }
 
 function itensDaFatura(mes, bancoId) {
+  // Compra à vista cai no mês dela; compra parcelada cai uma parcela por mês a partir do mês da compra
   const compras = gastos
-    .filter((g) => g.banco && mesDoGasto(g) === mes && (!bancoId || g.banco === bancoId))
-    .map((g) => ({ ...g, tipo: "compra" }));
+    .filter((g) => g.banco && (!bancoId || g.banco === bancoId))
+    .map((g) => {
+      const n = g.parcelas > 1 ? g.parcelas : 1;
+      const k = diferencaMeses(mesDoGasto(g), mes);
+      if (k < 0 || k >= n) return null;
+      if (n === 1) return { ...g, tipo: "compra" };
+      return {
+        ...g,
+        valor: g.valorParcela,
+        tipo: k === 0 ? "compra" : "parcela",
+        numero: k + 1,
+        totalParcelas: n,
+        quantidade: k === 0 ? qtd(g) : 0, // só conta a quantidade no mês da compra
+      };
+    })
+    .filter(Boolean);
   const parcelas = parcelamentos
     .filter((p) => !bancoId || p.banco === bancoId)
     .map((p) => {
@@ -467,7 +485,8 @@ function agruparItens(itens) {
     const atual = mapa.get(k) || { chave: k, nome: x.descricao || x.categoria, categoria: x.categoria, qtd: 0, valor: 0, parcela: null };
     atual.qtd += qtd(x);
     atual.valor += x.valor;
-    if (x.tipo === "parcela") atual.parcela = x.totalParcelas ? `parcela ${x.numero}/${x.totalParcelas}` : "fixo mensal";
+    if (x.totalParcelas) atual.parcela = `parcela ${x.numero}/${x.totalParcelas}`;
+    else if (x.tipo === "parcela") atual.parcela = "fixo mensal";
     mapa.set(k, atual);
   });
   return mapa;
@@ -658,6 +677,7 @@ function renderInicio() {
           <div class="item-meta">
             <span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span>
             <span class="tag" style="--c:${banco.cor}">${banco.nome}</span>
+            ${g.parcelas > 1 ? `<span class="tag" style="--c:${g.juros ? "#ff3b5c" : "#8b5cf6"}">${g.parcelas}× ${moeda.format(g.valorParcela)}${g.juros ? " c/ juros" : ""}</span>` : ""}
             ${formatarData(g.data)}
           </div>
         </div>
@@ -1003,7 +1023,65 @@ $("seg-cartao-gasto").onclick = (e) => {
   if (!btn) return;
   estado.cartaoGasto = btn.dataset.banco;
   renderSegBancos($("seg-cartao-gasto"), [SEM_CARTAO, ...BANCOS], estado.cartaoGasto);
+  atualizarParcelado();
 };
+
+/* ---- À vista / parcelado (só para cartão) ---- */
+function atualizarParcelado() {
+  const noCartao = !!estado.cartaoGasto;
+  const parcelado = noCartao && estado.formaGasto === "parcelado";
+  $("bloco-forma").hidden = !noCartao;
+  $("campos-parcelado").hidden = !parcelado;
+  $("campo-valor-parcela").hidden = !(parcelado && estado.jurosGasto);
+  document.querySelectorAll("#seg-forma .seg-banco").forEach((b) => b.classList.toggle("ativo", b.dataset.forma === estado.formaGasto));
+  document.querySelectorAll("#seg-juros .seg-banco").forEach((b) => b.classList.toggle("ativo", (b.dataset.juros === "1") === estado.jurosGasto));
+
+  const resumo = $("g-resumo-parc");
+  resumo.classList.remove("juros");
+  if (!noCartao) return;
+  const valor = lerValor($("g-valor").value);
+  const n = parseInt($("g-nparc").value, 10);
+  const mes = ($("g-data").value || hojeISO()).slice(0, 7);
+  if (!parcelado) {
+    resumo.textContent = valor > 0 ? `${moeda.format(valor)} na fatura de ${soMes(mes)}.` : "Cai inteiro na fatura do mês da compra.";
+    return;
+  }
+  if (!(valor > 0) || !(n >= 2)) {
+    resumo.textContent = "Informe o valor total e o número de parcelas.";
+    return;
+  }
+  const ate = nomeMesCurto(somarMes(mes, n - 1));
+  if (!estado.jurosGasto) {
+    resumo.textContent = `${n}× de ${moeda.format(arredondar(valor / n))} sem juros · de ${nomeMesCurto(mes)} até ${ate}`;
+    return;
+  }
+  const parcela = lerValor($("g-vparc").value);
+  if (!(parcela > 0)) {
+    resumo.textContent = "Com juros: informe quanto ficou cada parcela.";
+    return;
+  }
+  const totalComJuros = arredondar(parcela * n);
+  const juros = arredondar(totalComJuros - valor);
+  resumo.classList.toggle("juros", juros > 0);
+  resumo.textContent =
+    `${n}× de ${moeda.format(parcela)} = ${moeda.format(totalComJuros)} · ` +
+    (juros > 0 ? `${moeda.format(juros)} de juros (${((juros / valor) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)` : "sem diferença de juros") +
+    ` · até ${ate}`;
+}
+$("seg-forma").onclick = (e) => {
+  const btn = e.target.closest(".seg-banco");
+  if (!btn) return;
+  estado.formaGasto = btn.dataset.forma;
+  atualizarParcelado();
+};
+$("seg-juros").onclick = (e) => {
+  const btn = e.target.closest(".seg-banco");
+  if (!btn) return;
+  estado.jurosGasto = btn.dataset.juros === "1";
+  atualizarParcelado();
+  if (estado.jurosGasto) $("g-vparc").focus();
+};
+["g-valor", "g-nparc", "g-vparc", "g-data"].forEach((id) => $(id).addEventListener("input", atualizarParcelado));
 // Ao escolher um item já usado, sugere a mesma categoria
 $("g-descricao").addEventListener("change", () => {
   const k = chaveItem($("g-descricao").value);
@@ -1022,6 +1100,8 @@ $("form-gasto").addEventListener("submit", (e) => {
   const campos = { descricao: $("g-descricao"), valor: $("g-valor"), qtd: $("g-qtd"), data: $("g-data") };
   Object.values(campos).forEach((c) => c.classList.remove("invalido"));
   $("chips-gasto").classList.remove("invalido");
+  $("g-nparc").classList.remove("invalido");
+  $("g-vparc").classList.remove("invalido");
 
   const valor = lerValor(campos.valor.value);
   const quantidade = parseInt(campos.qtd.value, 10);
@@ -1032,9 +1112,24 @@ $("form-gasto").addEventListener("submit", (e) => {
   if (!(quantidade >= 1)) erros.push(campos.qtd);
   if (!campos.data.value) erros.push(campos.data);
 
+  const parcelado = !!estado.cartaoGasto && estado.formaGasto === "parcelado";
+  const nParcelas = parseInt($("g-nparc").value, 10);
+  const valorParcelaJuros = lerValor($("g-vparc").value);
+  let erroParcela = "";
+  if (parcelado && !(nParcelas >= 2)) {
+    erros.push($("g-nparc"));
+    erroParcela = "Parcelado precisa de pelo menos 2 parcelas.";
+  }
+  if (parcelado && estado.jurosGasto && !(valorParcelaJuros > 0)) {
+    erros.push($("g-vparc"));
+    erroParcela = erroParcela || "Com juros: informe o valor de cada parcela.";
+  }
+
   if (erros.length) {
     erros.forEach((el) => el.classList.add("invalido"));
-    $("g-erro").textContent = !estado.categoriaGasto
+    $("g-erro").textContent = erroParcela && erros.length <= 2 && !erros.includes(campos.valor)
+      ? erroParcela
+      : !estado.categoriaGasto
       ? "Escolha uma categoria."
       : erros.includes(campos.valor) && campos.valor.value.trim()
         ? "Informe um valor maior que zero."
@@ -1051,9 +1146,20 @@ $("form-gasto").addEventListener("submit", (e) => {
     quantidade,
     data: campos.data.value,
     banco: estado.cartaoGasto || null,
+    ...(parcelado
+      ? {
+          parcelas: nParcelas,
+          juros: estado.jurosGasto,
+          valorParcela: estado.jurosGasto ? valorParcelaJuros : arredondar(valor / nParcelas),
+        }
+      : {}),
     criadoEm: Date.now(),
   });
   gravar(CHAVES.gastos, gastos);
+  $("g-vparc").value = "";
+  $("g-nparc").value = "2";
+  estado.formaGasto = "avista";
+  estado.jurosGasto = false;
 
   const mesLancado = campos.data.value.slice(0, 7);
   const ondeFoi = estado.cartaoGasto ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome}` : "";
@@ -1067,6 +1173,7 @@ $("form-gasto").addEventListener("submit", (e) => {
     mostrarToast(`Gasto cadastrado${ondeFoi}!`);
   }
   render();
+  atualizarParcelado();
   campos.descricao.focus();
 });
 

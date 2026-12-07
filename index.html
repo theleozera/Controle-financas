@@ -132,6 +132,37 @@
               </label>
             </div>
 
+            <div class="bloco-parcelado" id="bloco-forma" hidden>
+              <div class="field">
+                <span class="field-label">Forma de pagamento no cartão</span>
+                <div class="seg-bancos seg-2" id="seg-forma">
+                  <button type="button" class="seg-banco ativo" data-forma="avista" style="--c:#22d3ee"><span class="chip-dot"></span>À vista</button>
+                  <button type="button" class="seg-banco" data-forma="parcelado" style="--c:#8b5cf6"><span class="chip-dot"></span>Parcelado</button>
+                </div>
+              </div>
+
+              <div class="row" id="campos-parcelado" hidden>
+                <label class="field">
+                  <span class="field-label">Nº de parcelas</span>
+                  <input type="number" id="g-nparc" min="2" max="48" step="1" value="2">
+                </label>
+                <div class="field">
+                  <span class="field-label">Tem juros?</span>
+                  <div class="seg-bancos seg-2" id="seg-juros">
+                    <button type="button" class="seg-banco ativo" data-juros="0" style="--c:#22c55e"><span class="chip-dot"></span>Não</button>
+                    <button type="button" class="seg-banco" data-juros="1" style="--c:#ff3b5c"><span class="chip-dot"></span>Sim</button>
+                  </div>
+                </div>
+              </div>
+
+              <label class="field" id="campo-valor-parcela" hidden>
+                <span class="field-label">Valor de cada parcela (com juros)</span>
+                <span class="input-prefix"><span>R$</span><input type="text" id="g-vparc" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
+              </label>
+
+              <p class="form-resumo" id="g-resumo-parc"></p>
+            </div>
+
             <p class="erro" id="g-erro" role="alert"></p>
             <button type="submit" class="btn-primary">
               <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>

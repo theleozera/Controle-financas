@@ -439,6 +439,17 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
 
 /* ---------- Novos campos ---------- */
 .seg-4 { grid-template-columns: repeat(2, 1fr); }
+.seg-2 { grid-template-columns: repeat(2, 1fr); }
+.bloco-parcelado {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed rgba(139, 92, 246, 0.35);
+  background: rgba(139, 92, 246, 0.05);
+  animation: entrar 0.25s ease;
+}
+.bloco-parcelado .form-resumo { margin-top: -4px; }
+.form-resumo.juros { color: #ff8da1; }
 .row-3 { grid-template-columns: 1.3fr 0.7fr 1.2fr; }
 .row-parc { grid-template-columns: 1.4fr 1fr; }
 .row-parc > :last-child { grid-column: 1 / -1; }
