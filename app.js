@@ -631,6 +631,11 @@ function renderInicio() {
   $("i-var").textContent = v.texto;
   $("i-var").className = `stat-value ${v.classe}`;
   $("i-var-sub").textContent = v.sub;
+  // Fatura total: soma dos 3 cartões no mês (só a parcela do mês + parcelamentos/fixos)
+  $("i-fatura").textContent = moeda.format(totalDaFatura(estado.mes));
+  $("i-fatura-sub").innerHTML = BANCOS.map(
+    (b) => `<span class="mini-banco" style="--c:${b.cor}"><i></i>${moeda.format(totalDaFatura(estado.mes, b.id))}</span>`
+  ).join("");
   $("i-qtde").textContent = doMes.length;
   const fatias = fatiasPorCategoria(doMes);
   $("i-maior").textContent = fatias[0]?.nome || "—";
