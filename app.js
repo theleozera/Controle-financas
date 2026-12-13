@@ -23,6 +23,7 @@ const MESES_FUTUROS = 6;
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 /* ================= Dados ================= */
+// Lê o formato antigo, de antes do login
 function ler(chave, padrao) {
   try {
     const valor = JSON.parse(localStorage.getItem(chave));
@@ -31,29 +32,52 @@ function ler(chave, padrao) {
     return padrao;
   }
 }
-function gravar(chave, valor) {
-  localStorage.setItem(chave, JSON.stringify(valor));
+
+// Preenchidos depois do login, com o que está na conta (ver nuvem.js)
+let gastos = [];
+let parcelamentos = [];
+let categoriasExtras = [];
+let alertasFechados = [];
+
+// Cada lançamento vira um registro { "tipo|id": conteudo } na conta
+function paraRegistros(d) {
+  const registros = {};
+  d.gastos.forEach((g) => (registros[`gasto|${g.id}`] = g));
+  d.parcelamentos.forEach((p) => (registros[`parcelamento|${p.id}`] = p));
+  d.categorias.forEach((nome) => (registros[`categoria|${nome}`] = { nome }));
+  d.alertas.forEach((chave) => (registros[`alerta|${chave}`] = { chave }));
+  return registros;
+}
+function aplicarRegistros(registros) {
+  const doTipo = (tipo) => Object.keys(registros).filter((k) => k.startsWith(`${tipo}|`)).map((k) => registros[k]);
+  const porCriacao = (x, y) => (x.criadoEm || 0) - (y.criadoEm || 0);
+  gastos = doTipo("gasto").sort(porCriacao);
+  parcelamentos = doTipo("parcelamento").sort(porCriacao);
+  categoriasExtras = doTipo("categoria").map((c) => c.nome);
+  alertasFechados = doTipo("alerta").map((x) => x.chave);
+  if (appIniciado) render();
 }
 
-let gastos = ler(CHAVES.gastos, []);
-let parcelamentos = ler(CHAVES.parcelamentos, []);
-let categoriasExtras = ler(CHAVES.categorias, []);
-let alertasFechados = ler(CHAVES.alertasFechados, []);
+// Lançamentos feitos neste navegador antes de existir login
+function lerLegado() {
+  const comId = (x) => ({ ...x, id: String(x.id ?? novoId()) });
+  // Versão bem antiga tinha "lançamentos de fatura" separados: viram gastos no cartão
+  const deFatura = ler(CHAVES.faturasAntigas, []).map((f) => ({
+    id: f.id, categoria: f.categoria, descricao: f.descricao, valor: f.valor,
+    quantidade: 1, data: `${f.mes}-01`, banco: f.banco, criadoEm: f.criadoEm,
+  }));
+  return paraRegistros({
+    gastos: [...ler(CHAVES.gastos, []), ...deFatura].map(comId),
+    parcelamentos: ler(CHAVES.parcelamentos, []).map(comId),
+    categorias: ler(CHAVES.categorias, []),
+    alertas: ler(CHAVES.alertasFechados, []),
+  });
+}
+function apagarLegado() {
+  Object.values(CHAVES).forEach((chave) => localStorage.removeItem(chave));
+}
 
-// Versão anterior tinha "lançamentos de fatura" separados: viram gastos no cartão
-(function migrar() {
-  const antigas = ler(CHAVES.faturasAntigas, null);
-  if (Array.isArray(antigas) && antigas.length) {
-    antigas.forEach((f) =>
-      gastos.push({
-        id: f.id, categoria: f.categoria, descricao: f.descricao, valor: f.valor,
-        quantidade: 1, data: `${f.mes}-01`, banco: f.banco, criadoEm: f.criadoEm,
-      })
-    );
-    gravar(CHAVES.gastos, gastos);
-  }
-  localStorage.removeItem(CHAVES.faturasAntigas);
-})();
+let appIniciado = false;
 
 const estado = {
   pagina: "inicio",
@@ -555,7 +579,7 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest(".alerta-fechar");
   if (!btn) return;
   alertasFechados.push(btn.dataset.chave);
-  gravar(CHAVES.alertasFechados, alertasFechados);
+  Nuvem.salvar();
   btn.closest(".alerta").remove();
 });
 
@@ -593,7 +617,7 @@ function renderChips(container, selecionada, aoSelecionar) {
         const existente = categorias().find((c) => c.toLowerCase() === nome.toLowerCase());
         if (!existente) {
           categoriasExtras.push(nome);
-          gravar(CHAVES.categorias, categoriasExtras);
+          Nuvem.salvar();
         }
         aoSelecionar(existente || nome);
       };
@@ -1010,7 +1034,7 @@ $("mes-label").onclick = () => {
 };
 $("mes-input").onchange = (e) => mudarMes(e.target.value);
 
-window.addEventListener("hashchange", irParaPagina);
+window.addEventListener("hashchange", () => appIniciado && irParaPagina());
 window.addEventListener("resize", () => Object.values(graficos).forEach((g) => g.resize()));
 
 /* ================= Eventos: Início ================= */
@@ -1160,7 +1184,7 @@ $("form-gasto").addEventListener("submit", (e) => {
       : {}),
     criadoEm: Date.now(),
   });
-  gravar(CHAVES.gastos, gastos);
+  Nuvem.salvar();
   $("g-vparc").value = "";
   $("g-nparc").value = "2";
   estado.formaGasto = "avista";
@@ -1186,7 +1210,7 @@ $("lista-inicio").onclick = (e) => {
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este gasto?")) return;
   gastos = gastos.filter((g) => g.id !== btn.dataset.id);
-  gravar(CHAVES.gastos, gastos);
+  Nuvem.salvar();
   render();
   mostrarToast("Gasto excluído.");
 };
@@ -1249,7 +1273,7 @@ $("form-parcela").addEventListener("submit", (e) => {
     mesInicio: campos.inicio.value,
     criadoEm: Date.now(),
   });
-  gravar(CHAVES.parcelamentos, parcelamentos);
+  Nuvem.salvar();
   mostrarToast(`Lançado nas faturas do ${bancoPorId(estado.bancoParcela).nome}!`);
   campos.descricao.value = "";
   campos.valor.value = "";
@@ -1261,7 +1285,7 @@ $("lista-parcelas").onclick = (e) => {
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este parcelamento de todas as faturas?")) return;
   parcelamentos = parcelamentos.filter((p) => p.id !== btn.dataset.id);
-  gravar(CHAVES.parcelamentos, parcelamentos);
+  Nuvem.salvar();
   render();
   mostrarToast("Parcelamento excluído.");
 };
@@ -1284,4 +1308,14 @@ $("filtro-banco").onclick = (e) => {
 /* ================= Início ================= */
 $("g-data").value = hojeISO();
 $("p-inicio").value = estado.mes;
-irParaPagina();
+Nuvem.iniciar({
+  lerRegistros: () => paraRegistros({ gastos, parcelamentos, categorias: categoriasExtras, alertas: alertasFechados }),
+  aplicarRegistros,
+  lerLegado,
+  apagarLegado,
+  avisar: mostrarToast,
+  iniciar() {
+    appIniciado = true;
+    irParaPagina();
+  },
+});

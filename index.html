@@ -10,13 +10,37 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR" crossorigin="anonymous"></script>
 </head>
 <body>
   <div class="glow glow-1"></div>
   <div class="glow glow-2"></div>
 
-  <div class="app">
+  <div class="carregando" id="carregando" role="status">Carregando seus lançamentos…</div>
+
+  <!-- ============ LOGIN ============ -->
+  <main class="login" id="login" hidden>
+    <form class="card login-card" id="form-login" novalidate>
+      <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8" /><path d="M15 8h5v5" /></svg></span>
+      <div>
+        <h1 id="login-titulo">Entrar</h1>
+        <p class="sub" id="login-sub"></p>
+      </div>
+      <label class="field" id="login-campo-email">
+        <span class="field-label">E-mail</span>
+        <input type="email" id="login-email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false">
+      </label>
+      <label class="field">
+        <span class="field-label">Senha</span>
+        <input type="password" id="login-senha" name="senha" autocomplete="current-password">
+      </label>
+      <p class="erro" id="login-msg" role="alert"></p>
+      <button type="submit" class="btn-primary" id="login-botao">Entrar</button>
+      <button type="button" class="login-link" id="login-esqueci">Esqueci a senha</button>
+    </form>
+  </main>
+
+  <div class="app" id="app" hidden>
     <aside class="sidebar">
       <div class="logo">
         <span class="logo-mark"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8" /><path d="M15 8h5v5" /></svg></span>
@@ -32,6 +56,14 @@
           <span>Faturas</span>
         </a>
       </nav>
+      <div class="conta" id="conta">
+        <span class="conta-email" id="conta-email"></span>
+        <span class="conta-linha"><i class="conta-ponto"></i><span id="conta-situacao"></span></span>
+        <button type="button" class="conta-sair" id="conta-sair" aria-label="Sair da conta">
+          <svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5" /><path d="M10 8l-4 4 4 4M6 12h9" /></svg>
+          <span>Sair</span>
+        </button>
+      </div>
     </aside>
 
     <main class="main">
@@ -325,6 +357,8 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="vendor/supabase-2.120.0.js"></script>
+  <script src="nuvem.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

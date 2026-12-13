@@ -539,6 +539,26 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
 }
 .toast.show { transform: translate(-50%, 0); }
 
+/* ---------- Login e conta ---------- */
+.carregando { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; }
+.login { position: relative; z-index: 1; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.login-card { width: 100%; max-width: 400px; padding: 32px 28px; display: flex; flex-direction: column; gap: 18px; }
+.login-card h1 { font-family: var(--mono); font-size: 1.6rem; letter-spacing: -0.03em; }
+.login-card .erro { margin: 0; }
+.login-card .erro.ok { color: var(--ok); }
+.login-card .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+.login-link { font: inherit; font-size: 0.88rem; color: var(--muted); background: none; border: none; cursor: pointer; padding: 6px; }
+.login-link:hover { color: var(--text); }
+
+.conta { margin-top: auto; padding: 16px 8px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; }
+.conta-email { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conta-linha { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.conta-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+.conta[data-situacao="ok"] .conta-ponto { background: var(--ok); }
+.conta[data-situacao="pendente"] .conta-ponto { background: #facc15; }
+.conta-sair { font: inherit; display: flex; align-items: center; gap: 8px; color: var(--muted); background: none; border: none; cursor: pointer; padding: 6px 0; }
+.conta-sair:hover { color: var(--text); }
+
 /* ---------- Responsivo ---------- */
 @media (max-width: 1150px) {
   .charts { grid-template-columns: 1fr; }
@@ -562,7 +582,10 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   }
   .logo { display: none; }
   .nav { flex-direction: row; gap: 8px; }
-  .nav-link { padding: 10px 22px; }
+  .nav-link { padding: 10px 16px; }
+  .conta { margin: 0 0 0 8px; padding: 0 0 0 8px; border-top: none; border-left: 1px solid var(--border); flex-direction: row; align-items: center; }
+  .conta-email, #conta-situacao { display: none; }
+  .conta-sair { padding: 10px 8px; }
   .nav-link.ativo { box-shadow: inset 0 -3px 0 var(--accent); }
   .main { padding: 20px 16px 100px; }
   .topbar h1 { font-size: 1.5rem; }
