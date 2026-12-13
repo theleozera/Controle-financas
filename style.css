@@ -613,13 +613,17 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   .stat-sub { font-size: 0.75rem; }
   .stat-fatura .stat-sub { display: none; }
 
-  /* Cadastro logo depois dos cartões, depois a lista e por último os gráficos */
+  /* Cadastro logo depois dos cartões, depois os gráficos e por último a lista detalhada */
   #page-inicio, #page-faturas { display: flex; flex-direction: column; }
   #page-inicio .grid, #page-faturas .grid { display: contents; }
   #page-inicio .form, #page-faturas .form { order: 1; margin-bottom: 14px; }
-  #page-inicio .charts, #page-faturas .charts { order: 3; margin: 14px 0 0; }
-  #page-inicio .lista, #page-faturas .lista { order: 2; }
+  #page-inicio .charts, #page-faturas .charts { order: 2; margin-bottom: 14px; }
+  #page-inicio .lista, #page-faturas .lista { order: 3; }
   .form { padding: 16px; }
+  .lista { padding: 16px; }
+  .item { padding-left: 0; padding-right: 0; gap: 10px; }
+  .item-titulo { white-space: normal; overflow-wrap: anywhere; }
+  .item-valor { font-size: 0.92rem; }
 
   /* Nada passa da largura da tela; com 16px o iPhone não dá zoom ao tocar num campo */
   .page > *, .charts > *, .field, .row > * { min-width: 0; }
