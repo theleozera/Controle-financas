@@ -769,9 +769,9 @@ function renderFaturas() {
     return `<a href="#/banco/${b.id}" class="banco-card" style="--c:${b.cor};--c2:${b.cor2}">
       <span class="banco-chip-card"></span>
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label">Fatura de ${soMes(estado.mes)} · vence ${vencimentoCurto(b, estado.mes)}</span>
+      <span class="banco-label"><span class="so-tela-larga">Fatura de ${soMes(estado.mes)} · </span>vence ${vencimentoCurto(b, estado.mes)}</span>
       <span class="banco-valor">${moeda.format(valor)}</span>
-      <span class="banco-var">${variacao}</span>
+      <span class="banco-var ${antes ? "" : "so-tela-larga"}">${variacao}</span>
       <span class="banco-abrir">${nComp} ${nComp === 1 ? "compra" : "compras"} · ${nParc} ${nParc === 1 ? "parcela" : "parcelas"} — ver detalhes
         <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></span>
     </a>`;

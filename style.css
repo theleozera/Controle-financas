@@ -593,9 +593,40 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   .topbar h1 { font-size: 1.5rem; }
   .month-picker { width: 100%; }
   .mp-label { flex: 1; min-width: 0; }
-  .bancos { grid-template-columns: 1fr; }
-  .stat-value { font-size: 1.35rem; }
-  .row { grid-template-columns: 1fr 1fr; }
+  .so-tela-larga { display: none; }
+
+  /* Cartões 2x2 e compactos */
+  .bancos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .banco-card { padding: 12px 14px; gap: 3px; border-radius: 14px; }
+  .banco-card .banco-topo { font-size: 0.92rem; gap: 8px; margin-bottom: 4px; }
+  .banco-card .banco-logo { width: 26px; height: 26px; border-radius: 8px; font-size: 0.8rem; }
+  .banco-card .banco-label { font-size: 0.7rem; }
+  .banco-card .banco-valor { font-size: 1.2rem; white-space: nowrap; }
+  .banco-card .banco-var { font-size: 0.72rem; }
+  .banco-chip-card, .banco-abrir { display: none; }
+
+  /* Resumo do início mais baixo */
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat { padding: 12px 14px; gap: 3px; border-radius: 14px; }
+  .stat-label { font-size: 0.7rem; letter-spacing: 0.05em; }
+  .stat-value { font-size: 1.2rem; }
+  .stat-sub { font-size: 0.75rem; }
+  .stat-fatura .stat-sub { display: none; }
+
+  /* Cadastro logo depois dos cartões, depois a lista e por último os gráficos */
+  #page-inicio, #page-faturas { display: flex; flex-direction: column; }
+  #page-inicio .grid, #page-faturas .grid { display: contents; }
+  #page-inicio .form, #page-faturas .form { order: 1; margin-bottom: 14px; }
+  #page-inicio .charts, #page-faturas .charts { order: 3; margin: 14px 0 0; }
+  #page-inicio .lista, #page-faturas .lista { order: 2; }
+  .form { padding: 16px; }
+
+  /* Nada passa da largura da tela; com 16px o iPhone não dá zoom ao tocar num campo */
+  .page > *, .charts > *, .field, .row > * { min-width: 0; }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  input { font-size: 16px; min-width: 0; }
+  input[type="date"], input[type="month"] { -webkit-appearance: none; appearance: none; min-height: 46px; }
+  .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .row-3 > :last-child { grid-column: 1 / -1; }
   .seg-4 { grid-template-columns: repeat(2, 1fr); }
   .banco-hero { grid-template-columns: 1fr 1fr; padding: 22px; }
