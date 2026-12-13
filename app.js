@@ -9,11 +9,14 @@ const CHAVES = {
 
 const CATEGORIAS_PADRAO = ["Casa", "Gasolina", "Lazer"];
 
+// vence: dia do vencimento. A fatura fecha DIAS_FECHAMENTO dias antes; compra a partir
+// do dia em que fecha já vai para a fatura seguinte.
+const DIAS_FECHAMENTO = 7;
 const BANCOS = [
-  { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d" },
-  { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200" },
-  { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#a1a1aa", cor2: "#18181b" },
-  { id: "neon", nome: "Neon", letra: "N", cor: "#7dd3fc", cor2: "#0c3a52" },
+  { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d", vence: 10 },
+  { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200", vence: 7 },
+  { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#a1a1aa", cor2: "#18181b", vence: 5 },
+  { id: "neon", nome: "Neon", letra: "N", cor: "#7dd3fc", cor2: "#0c3a52", vence: 5 },
 ];
 const SEM_CARTAO = { id: "", nome: "Pix / dinheiro", letra: "$", cor: "#22d3ee" };
 
@@ -179,6 +182,22 @@ const qtd = (x) => (x.quantidade == null ? 1 : Number(x.quantidade) || 0);
 const arredondar = (v) => Math.round(v * 100) / 100;
 const mesDoGasto = (g) => g.data.slice(0, 7);
 
+// A fatura leva o nome do mês em que vence, como no app do banco
+function fechamentoDaFatura(banco, mes) {
+  const [ano, m] = mes.split("-").map(Number);
+  const d = new Date(Date.UTC(ano, m - 1, banco.vence - DIAS_FECHAMENTO));
+  return d.toISOString().slice(0, 10);
+}
+function mesDaFatura(bancoId, data) {
+  const banco = bancoPorId(bancoId);
+  let mes = data.slice(0, 7);
+  while (data >= fechamentoDaFatura(banco, mes)) mes = somarMes(mes, 1);
+  return mes;
+}
+function vencimentoCurto(banco, mes) {
+  return `${String(banco.vence).padStart(2, "0")}/${mes.slice(5)}`;
+}
+
 // "Monster ", "monster" e "MONSTER" contam como o mesmo item
 function chaveItem(texto) {
   return (texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
@@ -218,12 +237,12 @@ function parcelaNoMes(p, mes) {
 }
 
 function itensDaFatura(mes, bancoId) {
-  // Compra à vista cai no mês dela; compra parcelada cai uma parcela por mês a partir do mês da compra
+  // Compra à vista cai na fatura que estava aberta no dia; parcelada, uma parcela por mês a partir dela
   const compras = gastos
     .filter((g) => g.banco && (!bancoId || g.banco === bancoId))
     .map((g) => {
       const n = g.parcelas > 1 ? g.parcelas : 1;
-      const k = diferencaMeses(mesDoGasto(g), mes);
+      const k = diferencaMeses(mesDaFatura(g.banco, g.data), mes);
       if (k < 0 || k >= n) return null;
       if (n === 1) return { ...g, tipo: "compra" };
       return {
@@ -232,7 +251,7 @@ function itensDaFatura(mes, bancoId) {
         tipo: k === 0 ? "compra" : "parcela",
         numero: k + 1,
         totalParcelas: n,
-        quantidade: k === 0 ? qtd(g) : 0, // só conta a quantidade no mês da compra
+        quantidade: k === 0 ? qtd(g) : 0, // só conta a quantidade na primeira fatura
       };
     })
     .filter(Boolean);
@@ -763,7 +782,7 @@ function renderFaturas() {
     return `<a href="#/banco/${b.id}" class="banco-card" style="--c:${b.cor};--c2:${b.cor2}">
       <span class="banco-chip-card"></span>
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label">Fatura de ${soMes(estado.mes)}</span>
+      <span class="banco-label">Fatura de ${soMes(estado.mes)} · vence ${vencimentoCurto(b, estado.mes)}</span>
       <span class="banco-valor">${moeda.format(valor)}</span>
       <span class="banco-var">${variacao}</span>
       <span class="banco-abrir">${nComp} ${nComp === 1 ? "compra" : "compras"} · ${nParc} ${nParc === 1 ? "parcela" : "parcelas"} — ver detalhes
@@ -893,7 +912,7 @@ function renderBanco() {
   hero.innerHTML = `
     <div class="hero-principal">
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label">Fatura de ${nomeMes(estado.mes)}</span>
+      <span class="banco-label">Fatura de ${nomeMes(estado.mes)} · vence ${vencimentoCurto(b, estado.mes)}</span>
       <div class="banco-valor">${moeda.format(total)}</div>
     </div>
     <div class="hero-mini"><span>Compras</span><strong>${moeda.format(somar(compras))}</strong></div>
@@ -1071,13 +1090,15 @@ function atualizarParcelado() {
   if (!noCartao) return;
   const valor = lerValor($("g-valor").value);
   const n = parseInt($("g-nparc").value, 10);
-  const mes = ($("g-data").value || hojeISO()).slice(0, 7);
+  const banco = bancoPorId(estado.cartaoGasto);
+  const mes = mesDaFatura(estado.cartaoGasto, $("g-data").value || hojeISO());
+  const vence = vencimentoCurto(banco, mes);
   if (!parcelado) {
-    resumo.textContent = valor > 0 ? `${moeda.format(valor)} na fatura de ${soMes(mes)}.` : "Cai inteiro na fatura do mês da compra.";
+    resumo.textContent = `${valor > 0 ? moeda.format(valor) : "Cai inteiro"} na fatura de ${nomeMes(mes)} (vence ${vence}).`;
     return;
   }
   if (!(valor > 0) || !(n >= 2)) {
-    resumo.textContent = "Informe o valor total e o número de parcelas.";
+    resumo.textContent = `Informe o valor total e o número de parcelas. A 1ª cai na fatura de ${nomeMes(mes)} (vence ${vence}).`;
     return;
   }
   const ate = nomeMesCurto(somarMes(mes, n - 1));
@@ -1192,12 +1213,14 @@ $("form-gasto").addEventListener("submit", (e) => {
   estado.jurosGasto = false;
 
   const mesLancado = campos.data.value.slice(0, 7);
-  const ondeFoi = estado.cartaoGasto ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome}` : "";
+  const ondeFoi = estado.cartaoGasto
+    ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome} de ${soMes(mesDaFatura(estado.cartaoGasto, campos.data.value))}`
+    : "";
   campos.descricao.value = "";
   campos.valor.value = "";
   campos.qtd.value = "1";
   if (mesLancado !== estado.mes) {
-    mostrarToast(`Gasto cadastrado${ondeFoi} em ${nomeMes(mesLancado)}.`);
+    mostrarToast(ondeFoi ? `Gasto cadastrado${ondeFoi}!` : `Gasto cadastrado em ${nomeMes(mesLancado)}.`);
     estado.mes = mesLancado;
   } else {
     mostrarToast(`Gasto cadastrado${ondeFoi}!`);
