@@ -9,9 +9,7 @@ const CHAVES = {
 
 const CATEGORIAS_PADRAO = ["Casa", "Gasolina", "Lazer"];
 
-// vence: dia do vencimento. A fatura fecha DIAS_FECHAMENTO dias antes; compra a partir
-// do dia em que fecha já vai para a fatura seguinte.
-const DIAS_FECHAMENTO = 7;
+// vence: dia do vencimento, sempre no mês seguinte ao da fatura
 const BANCOS = [
   { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d", vence: 10 },
   { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200", vence: 7 },
@@ -182,20 +180,9 @@ const qtd = (x) => (x.quantidade == null ? 1 : Number(x.quantidade) || 0);
 const arredondar = (v) => Math.round(v * 100) / 100;
 const mesDoGasto = (g) => g.data.slice(0, 7);
 
-// A fatura leva o nome do mês em que vence, como no app do banco
-function fechamentoDaFatura(banco, mes) {
-  const [ano, m] = mes.split("-").map(Number);
-  const d = new Date(Date.UTC(ano, m - 1, banco.vence - DIAS_FECHAMENTO));
-  return d.toISOString().slice(0, 10);
-}
-function mesDaFatura(bancoId, data) {
-  const banco = bancoPorId(bancoId);
-  let mes = data.slice(0, 7);
-  while (data >= fechamentoDaFatura(banco, mes)) mes = somarMes(mes, 1);
-  return mes;
-}
+// A fatura leva o nome do mês das compras e vence no mês seguinte: a de dezembro vence em janeiro
 function vencimentoCurto(banco, mes) {
-  return `${String(banco.vence).padStart(2, "0")}/${mes.slice(5)}`;
+  return `${String(banco.vence).padStart(2, "0")}/${somarMes(mes, 1).slice(5)}`;
 }
 
 // "Monster ", "monster" e "MONSTER" contam como o mesmo item
@@ -237,12 +224,12 @@ function parcelaNoMes(p, mes) {
 }
 
 function itensDaFatura(mes, bancoId) {
-  // Compra à vista cai na fatura que estava aberta no dia; parcelada, uma parcela por mês a partir dela
+  // Compra à vista cai na fatura do mês dela; parcelada, uma parcela por mês a partir do mês da compra
   const compras = gastos
     .filter((g) => g.banco && (!bancoId || g.banco === bancoId))
     .map((g) => {
       const n = g.parcelas > 1 ? g.parcelas : 1;
-      const k = diferencaMeses(mesDaFatura(g.banco, g.data), mes);
+      const k = diferencaMeses(mesDoGasto(g), mes);
       if (k < 0 || k >= n) return null;
       if (n === 1) return { ...g, tipo: "compra" };
       return {
@@ -1091,7 +1078,7 @@ function atualizarParcelado() {
   const valor = lerValor($("g-valor").value);
   const n = parseInt($("g-nparc").value, 10);
   const banco = bancoPorId(estado.cartaoGasto);
-  const mes = mesDaFatura(estado.cartaoGasto, $("g-data").value || hojeISO());
+  const mes = ($("g-data").value || hojeISO()).slice(0, 7);
   const vence = vencimentoCurto(banco, mes);
   if (!parcelado) {
     resumo.textContent = `${valor > 0 ? moeda.format(valor) : "Cai inteiro"} na fatura de ${nomeMes(mes)} (vence ${vence}).`;
@@ -1214,7 +1201,7 @@ $("form-gasto").addEventListener("submit", (e) => {
 
   const mesLancado = campos.data.value.slice(0, 7);
   const ondeFoi = estado.cartaoGasto
-    ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome} de ${soMes(mesDaFatura(estado.cartaoGasto, campos.data.value))}`
+    ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome} de ${soMes(mesLancado)}`
     : "";
   campos.descricao.value = "";
   campos.valor.value = "";
