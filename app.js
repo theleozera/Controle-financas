@@ -13,6 +13,7 @@ const BANCOS = [
   { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d" },
   { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200" },
   { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#a1a1aa", cor2: "#18181b" },
+  { id: "neon", nome: "Neon", letra: "N", cor: "#7dd3fc", cor2: "#0c3a52" },
 ];
 const SEM_CARTAO = { id: "", nome: "Pix / dinheiro", letra: "$", cor: "#22d3ee" };
 
@@ -655,7 +656,7 @@ function renderInicio() {
   $("i-var").textContent = v.texto;
   $("i-var").className = `stat-value ${v.classe}`;
   $("i-var-sub").textContent = v.sub;
-  // Fatura total: soma dos 3 cartões no mês (só a parcela do mês + parcelamentos/fixos)
+  // Fatura total: soma dos cartões no mês (só a parcela do mês + parcelamentos/fixos)
   $("i-fatura").textContent = moeda.format(totalDaFatura(estado.mes));
   $("i-fatura-sub").innerHTML = BANCOS.map(
     (b) => `<span class="mini-banco" style="--c:${b.cor}"><i></i>${moeda.format(totalDaFatura(estado.mes, b.id))}</span>`
@@ -1013,7 +1014,7 @@ function irParaPagina() {
   );
   const titulos = {
     inicio: ["Visão geral", "Seus gastos por categoria, mês a mês"],
-    faturas: ["Faturas", "PicPay, Inter e C6 Bank num lugar só"],
+    faturas: ["Faturas", "PicPay, Inter, C6 Bank e Neon num lugar só"],
     banco: ["", ""],
   };
   $("titulo-pagina").textContent = titulos[pagina][0];

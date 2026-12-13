@@ -410,7 +410,7 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
 .vazio p { font-weight: 600; color: var(--text); margin-bottom: 4px; }
 
 /* ---------- Bancos ---------- */
-.bancos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+.bancos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
 .banco-card {
   --c: #fff; --c2: #000;
   font: inherit; color: #fff; text-align: left; text-decoration: none;
@@ -449,6 +449,7 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
 
 /* ---------- Novos campos ---------- */
 .seg-4 { grid-template-columns: repeat(2, 1fr); }
+.seg-4 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .seg-2 { grid-template-columns: repeat(2, 1fr); }
 .bloco-parcelado {
   display: flex; flex-direction: column; gap: 14px;
@@ -562,6 +563,7 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
 /* ---------- Responsivo ---------- */
 @media (max-width: 1150px) {
   .charts { grid-template-columns: 1fr; }
+  .bancos { grid-template-columns: repeat(2, 1fr); }
   .grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .stats .stat:last-child { grid-column: 1 / -1; }
