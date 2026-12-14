@@ -7,7 +7,7 @@ const CHAVES = {
   faturasAntigas: "controle-financas:faturas",
 };
 
-const CATEGORIAS_PADRAO = ["Casa", "Gasolina", "Lazer"];
+const CATEGORIAS_PADRAO = ["Casa", "Comida", "Gasolina", "Lazer"];
 
 // Fatura = mês da data da compra: de 1 a 31/12 é dezembro, 1/01 já é janeiro
 // cor: gráficos e etiquetas; cor2: fundo do cartão
@@ -20,19 +20,22 @@ const BANCOS = [
 const SEM_CARTAO = { id: "", nome: "Pix / dinheiro", letra: "$", cor: "#22d3ee" };
 
 const PALETA = ["#8b5cf6", "#22d3ee", "#f472b6", "#facc15", "#34d399", "#fb923c", "#60a5fa", "#f43f5e", "#a3e635", "#e879f9"];
+const PRETO = "#000000"; // no fundo escuro precisa de contorno claro (ver style.css e corVisivel)
+const corVisivel = (cor) => (cor === PRETO ? "#d4d4d8" : cor);
 const CORES_POR_ASSUNTO = [
-  ["#94a3b8", /antes do app/], // cinza: passado
-  ["#8b5cf6", /aluguel|condominio|financiamento/], // roxo
+  [PRETO, /antes do app/],
+  ["#94a3b8", /aluguel|condominio|financiamento/], // cinza
   ["#3b82f6", /\bcasa\b|moradia|movel|moveis|reforma/], // azul
-  ["#facc15", /gasolina|combustivel|\bposto\b|\bcarro\b|\bmoto\b|\bluz\b|energia/], // amarelo
+  ["#fb923c", /gasolina|combustivel|\bposto\b|\bcarro\b|\bmoto\b/], // laranja
   ["#f472b6", /lazer|diversao|festa|viagem|passeio/], // rosa
-  ["#ef4444", /assinatura|streaming|netflix/], // vermelho
-  ["#4ade80", /mercado|feira|acougue/], // verde
-  ["#fb923c", /comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // laranja
+  ["#facc15", /assinatura|streaming|netflix/], // amarelo
+  ["#22c55e", /comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // verde
+  ["#a3e635", /mercado|feira|acougue/], // limão
+  ["#ef4444", /\bluz\b|energia/], // vermelho
   ["#22d3ee", /transporte|onibus|uber|passagem|\bagua\b|internet|celular/], // ciano
   ["#2dd4bf", /saude|farmacia|remedio|medico|dentista|academia/], // verde-água
   ["#e879f9", /roupa|beleza|presente|cabelo/], // lilás
-  ["#a3e635", /\bpets?\b|cachorro|\bgatos?\b|educacao|curso|estudo|escola|faculdade/], // limão
+  ["#8b5cf6", /\bpets?\b|cachorro|\bgatos?\b|educacao|curso|estudo|escola|faculdade/], // roxo
 ];
 const MESES_NO_GRAFICO = 6;
 const MESES_FUTUROS = 6;
@@ -302,7 +305,9 @@ const TOOLTIP = {
   extraCssText: "border-radius:12px; backdrop-filter:blur(10px); box-shadow:0 10px 40px rgba(0,0,0,.6);",
 };
 
+const contorno = (cor) => (cor === PRETO ? { borderColor: "rgba(255,255,255,0.6)", borderWidth: 1.5 } : {});
 function corGradiente(cor) {
+  if (cor === PRETO) return cor;
   return new echarts.graphic.LinearGradient(0, 0, 1, 1, [
     { offset: 0, color: cor },
     { offset: 1, color: hexA(cor, 0.55) },
@@ -361,6 +366,7 @@ function opcaoPizza(fatias, total, filtro, rotuloTotal = "total do mês") {
                 shadowBlur: 18,
                 shadowColor: hexA(f.cor, 0.55),
                 opacity: filtro && filtro !== f.chave ? 0.2 : 1,
+                ...contorno(f.cor),
               },
             })),
       },
@@ -414,7 +420,7 @@ function opcaoItens(itens) {
               value: Math.round(it.valor * 100) / 100,
               qtd: it.qtd,
               categoria: it.categoria,
-              itemStyle: { color: corGradiente(it.cor), shadowBlur: 16, shadowColor: hexA(it.cor, 0.5) },
+              itemStyle: { color: corGradiente(it.cor), shadowBlur: 16, shadowColor: hexA(it.cor, 0.5), ...contorno(it.cor) },
             })),
           },
         ],
@@ -698,7 +704,7 @@ function renderGastos() {
     : categorias().filter((c) => porMes.some((lista) => lista.some((g) => g.categoria === c)));
   const series = cats.map((c) => ({
     nome: c,
-    cor: corCategoria(c),
+    cor: corVisivel(corCategoria(c)),
     valores: porMes.map((lista) => somar(lista.filter((g) => g.categoria === c))),
   }));
   grafico("linha-categorias").setOption(opcaoLinha(meses, estado.mes, series), true);
@@ -707,7 +713,7 @@ function renderGastos() {
   chip.hidden = !estado.filtroCategoria;
   $("hint-linha-categorias").hidden = !!estado.filtroCategoria;
   if (estado.filtroCategoria) {
-    chip.style.borderColor = corCategoria(estado.filtroCategoria);
+    chip.style.borderColor = corVisivel(corCategoria(estado.filtroCategoria));
     chip.innerHTML = `Filtrando: ${escapar(estado.filtroCategoria)} <button type="button" aria-label="Limpar filtro">✕</button>`;
   }
 
@@ -919,7 +925,7 @@ function renderBanco() {
   const chip = $("filtro-banco");
   chip.hidden = !estado.filtroCatBanco;
   if (estado.filtroCatBanco) {
-    chip.style.borderColor = corBase;
+    chip.style.borderColor = corVisivel(corBase);
     chip.innerHTML = `${escapar(estado.filtroCatBanco)} <button type="button" aria-label="Ver todas as categorias">✕</button>`;
   }
 
