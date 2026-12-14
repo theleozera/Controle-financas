@@ -94,7 +94,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   border: 1px solid transparent;
   transition: all 0.2s;
 }
-.nav-link:hover { color: var(--text); background: var(--surface); }
+button.nav-link { font: inherit; font-weight: 500; background: none; cursor: pointer; text-align: left; }
+#form-gasto { scroll-margin-top: 20px; }
+.nav-link:hover, button.nav-link:hover { color: var(--text); background: var(--surface); }
 .nav-link.ativo {
   color: #fff;
   background: linear-gradient(90deg, rgba(139, 92, 246, 0.22), rgba(34, 211, 238, 0.06));
@@ -164,27 +166,6 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .card-head h2 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
 .hint { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
-.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 20px; }
-.stat-fatura {
-  text-decoration: none; color: var(--text);
-  background: linear-gradient(135deg, rgba(255, 122, 0, 0.16), rgba(33, 194, 94, 0.08) 60%, rgba(161, 161, 170, 0.06));
-  border-color: rgba(255, 122, 0, 0.35);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-.stat-fatura:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(255, 122, 0, 0.15); }
-.stat-fatura .stat-sub { display: flex; gap: 10px; flex-wrap: wrap; }
-.mini-banco { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.mini-banco i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); }
-.stat { padding: 20px 22px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
-.stat-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 500; }
-.stat-value { font-family: var(--mono); font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat-sub { color: var(--muted); font-size: 0.82rem; }
-.stat-destaque {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(34, 211, 238, 0.08));
-  border-color: rgba(139, 92, 246, 0.4);
-  box-shadow: 0 0 40px rgba(139, 92, 246, 0.15);
-}
-.stat-destaque .stat-value { background: linear-gradient(90deg, #fff, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sobe { color: var(--danger) !important; }
 .desce { color: var(--ok) !important; }
 
@@ -565,8 +546,6 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   .charts { grid-template-columns: 1fr; }
   .bancos { grid-template-columns: repeat(2, 1fr); }
   .grid { grid-template-columns: 1fr; }
-  .stats { grid-template-columns: repeat(2, 1fr); }
-  .stats .stat:last-child { grid-column: 1 / -1; }
   .banco-hero { grid-template-columns: repeat(3, 1fr); }
   .hero-principal { grid-column: 1 / -1; }
   .hero-mini:nth-child(2) { padding-left: 0; border-left: none; }
@@ -584,7 +563,7 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   }
   .logo { display: none; }
   .nav { flex-direction: row; gap: 8px; }
-  .nav-link { padding: 10px 16px; }
+  .nav-link { padding: 10px 14px; gap: 8px; white-space: nowrap; }
   .conta { margin: 0 0 0 8px; padding: 0 0 0 8px; border-top: none; border-left: 1px solid var(--border); flex-direction: row; align-items: center; }
   .conta-email, #conta-situacao { display: none; }
   .conta-sair { padding: 10px 8px; }
@@ -605,20 +584,15 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   .banco-card .banco-var { font-size: 0.72rem; }
   .banco-chip-card, .banco-abrir { display: none; }
 
-  /* Resumo do início mais baixo */
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .stat { padding: 12px 14px; gap: 3px; border-radius: 14px; }
-  .stat-label { font-size: 0.7rem; letter-spacing: 0.05em; }
-  .stat-value { font-size: 1.2rem; }
-  .stat-sub { font-size: 0.75rem; }
-  .stat-fatura .stat-sub { display: none; }
-
-  /* Cadastro logo depois dos cartões, depois os gráficos e por último a lista detalhada */
-  #page-inicio, #page-faturas { display: flex; flex-direction: column; }
-  #page-inicio .grid, #page-faturas .grid { display: contents; }
-  #page-inicio .form, #page-faturas .form { order: 1; margin-bottom: 14px; }
-  #page-inicio .charts, #page-faturas .charts { order: 2; margin-bottom: 14px; }
-  #page-inicio .lista, #page-faturas .lista { order: 3; }
+  /* Novo gasto logo depois dos cartões, depois os gráficos e por último as listas detalhadas */
+  #page-faturas { display: flex; flex-direction: column; }
+  #page-faturas .grid { display: contents; }
+  #page-faturas .form, #page-faturas .charts, #page-faturas .lista { margin-bottom: 14px; }
+  #form-gasto { order: 1; }
+  #page-faturas .charts { order: 2; }
+  .lista-gastos { order: 3; }
+  #form-parcela { order: 4; }
+  #page-faturas .lista:not(.lista-gastos) { order: 5; }
   .form { padding: 16px; }
   .lista { padding: 16px; }
   .item { padding-left: 0; padding-right: 0; gap: 10px; }

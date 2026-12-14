@@ -82,7 +82,7 @@ function apagarLegado() {
 let appIniciado = false;
 
 const estado = {
-  pagina: "inicio",
+  pagina: "faturas",
   bancoAberto: null,
   mes: mesDeHoje(),
   filtroCategoria: null,
@@ -627,6 +627,7 @@ function renderChips(container, selecionada, aoSelecionar) {
           Nuvem.salvar();
         }
         aoSelecionar(existente || nome);
+        if (!existente) render(); // a categoria nova aparece nos dois formulários
       };
       input.focus();
       input.addEventListener("keydown", (ev) => {
@@ -649,32 +650,15 @@ function renderSegBancos(container, opcoes, selecionado) {
     .join("");
 }
 
-/* ================= Página: Início ================= */
-function renderInicio() {
+/* ================= Gastos por categoria (dentro de Faturas) ================= */
+function renderGastos() {
   const doMes = gastos.filter((g) => mesDoGasto(g) === estado.mes);
-  const doAnterior = gastos.filter((g) => mesDoGasto(g) === somarMes(estado.mes, -1));
   const total = somar(doMes);
-
-  // Cards
-  $("i-total").textContent = moeda.format(total);
-  $("i-total-sub").textContent = capitalizar(nomeMes(estado.mes));
-  const v = textoVariacao(total, somar(doAnterior));
-  $("i-var").textContent = v.texto;
-  $("i-var").className = `stat-value ${v.classe}`;
-  $("i-var-sub").textContent = v.sub;
-  // Fatura total: soma dos cartões no mês (só a parcela do mês + parcelamentos/fixos)
-  $("i-fatura").textContent = moeda.format(totalDaFatura(estado.mes));
-  $("i-fatura-sub").innerHTML = BANCOS.map(
-    (b) => `<span class="mini-banco" style="--c:${b.cor}"><i></i>${moeda.format(totalDaFatura(estado.mes, b.id))}</span>`
-  ).join("");
-  $("i-qtde").textContent = doMes.length;
   const fatias = fatiasPorCategoria(doMes);
-  $("i-maior").textContent = fatias[0]?.nome || "—";
-  $("i-maior-sub").textContent = fatias[0] ? moeda.format(fatias[0].valor) : "sem gastos";
 
   // Pizza + legenda
-  grafico("pizza-inicio").setOption(opcaoPizza(fatias, total, estado.filtroCategoria), true);
-  renderLegenda($("legenda-inicio"), fatias, total, estado.filtroCategoria);
+  grafico("pizza-categorias").setOption(opcaoPizza(fatias, total, estado.filtroCategoria, "gasto no mês"), true);
+  renderLegenda($("legenda-categorias"), fatias, total, estado.filtroCategoria);
 
   // Linha
   const meses = mesesDoGrafico();
@@ -686,11 +670,11 @@ function renderInicio() {
     cor: corCategoria(c),
     valores: meses.map((m) => somar(gastos.filter((g) => g.categoria === c && mesDoGasto(g) === m))),
   }));
-  grafico("linha-inicio").setOption(opcaoLinha(meses, estado.mes, series), true);
+  grafico("linha-categorias").setOption(opcaoLinha(meses, estado.mes, series), true);
 
-  const chip = $("filtro-inicio");
+  const chip = $("filtro-categorias");
   chip.hidden = !estado.filtroCategoria;
-  $("hint-linha-inicio").hidden = !!estado.filtroCategoria;
+  $("hint-linha-categorias").hidden = !!estado.filtroCategoria;
   if (estado.filtroCategoria) {
     chip.style.borderColor = corCategoria(estado.filtroCategoria);
     chip.innerHTML = `Filtrando: ${escapar(estado.filtroCategoria)} <button type="button" aria-label="Limpar filtro">✕</button>`;
@@ -700,8 +684,8 @@ function renderInicio() {
   const lista = doMes
     .filter((g) => !estado.filtroCategoria || g.categoria === estado.filtroCategoria)
     .sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm - a.criadoEm);
-  $("lista-inicio-titulo").textContent = `Gastos de ${soMes(estado.mes)}` + (estado.filtroCategoria ? ` · ${estado.filtroCategoria}` : "");
-  $("lista-inicio").innerHTML = lista
+  $("lista-gastos-titulo").textContent = `Gastos de ${soMes(estado.mes)}` + (estado.filtroCategoria ? ` · ${estado.filtroCategoria}` : "");
+  $("lista-gastos").innerHTML = lista
     .map((g) => {
       const cor = corCategoria(g.categoria);
       const banco = bancoPorId(g.banco || "");
@@ -722,28 +706,22 @@ function renderInicio() {
       </li>`;
     })
     .join("");
-  $("vazio-inicio").hidden = lista.length > 0;
+  $("vazio-gastos").hidden = lista.length > 0;
 
   // Formulário
   renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
     estado.categoriaGasto = cat;
-    renderInicio();
+    renderGastos();
   });
   renderSegBancos($("seg-cartao-gasto"), [SEM_CARTAO, ...BANCOS], estado.cartaoGasto);
   const nomes = new Map();
   gastos.forEach((g) => g.descricao && nomes.set(chaveItem(g.descricao), g.descricao));
   $("itens-conhecidos").innerHTML = [...nomes.values()].map((n) => `<option value="${escapar(n)}">`).join("");
-
-  // Alertas: categorias e itens que subiram
-  renderAlertas($("alertas-inicio"), [
-    ...alertasPorValor("gasto", doMes, doAnterior, (g) => g.categoria, (c) => c, "Você gastou"),
-    ...alertasPorItem("gasto", doMes, doAnterior),
-  ]);
 }
 
 function alternarFiltroCategoria(cat) {
   estado.filtroCategoria = estado.filtroCategoria === cat ? null : cat;
-  renderInicio();
+  renderGastos();
 }
 
 /* ================= Página: Faturas ================= */
@@ -851,11 +829,16 @@ function renderFaturas() {
   const totalParc = totalParcelasNoMes(estado.mes);
   $("parcelas-total").textContent = totalParc ? `${moeda.format(totalParc)} em ${soMes(estado.mes)}` : "";
 
-  // Alertas por banco
-  renderAlertas(
-    $("alertas-faturas"),
-    alertasPorValor("fatura", doMes, doAnterior, (i) => i.banco, (id) => `Fatura ${bancoPorId(id).nome}`, "A fatura ficou em")
-  );
+  // Alertas: bancos, categorias e itens que subiram
+  const gastosDoMes = gastos.filter((g) => mesDoGasto(g) === estado.mes);
+  const gastosDoAnterior = gastos.filter((g) => mesDoGasto(g) === mesAnt);
+  renderAlertas($("alertas-faturas"), [
+    ...alertasPorValor("fatura", doMes, doAnterior, (i) => i.banco, (id) => `Fatura ${bancoPorId(id).nome}`, "A fatura ficou em"),
+    ...alertasPorValor("gasto", gastosDoMes, gastosDoAnterior, (g) => g.categoria, (c) => c, "Você gastou"),
+    ...alertasPorItem("gasto", gastosDoMes, gastosDoAnterior),
+  ]);
+
+  renderGastos();
 }
 
 function alternarFiltroBanco(id) {
@@ -993,8 +976,7 @@ function render() {
   $("mes-texto").textContent = capitalizar(nomeMes(estado.mes));
   $("mes-input").value = estado.mes;
   $("mes-hoje").hidden = estado.mes === mesDeHoje();
-  if (estado.pagina === "inicio") renderInicio();
-  else if (estado.pagina === "faturas") renderFaturas();
+  if (estado.pagina === "faturas") renderFaturas();
   else renderBanco();
 }
 
@@ -1006,26 +988,21 @@ function mudarMes(mes) {
 
 function irParaPagina() {
   const partes = location.hash.replace("#/", "").split("/");
-  let pagina = "inicio";
-  if (partes[0] === "faturas") pagina = "faturas";
+  let pagina = "faturas";
   if (partes[0] === "banco" && BANCOS.some((b) => b.id === partes[1])) {
     pagina = "banco";
     if (estado.bancoAberto !== partes[1]) estado.filtroCatBanco = null;
     estado.bancoAberto = partes[1];
   }
   estado.pagina = pagina;
-  ["inicio", "faturas", "banco"].forEach((p) => ($(`page-${p}`).hidden = pagina !== p));
-  document.querySelectorAll(".nav-link").forEach((a) =>
-    a.classList.toggle("ativo", a.dataset.page === (pagina === "banco" ? "faturas" : pagina))
-  );
+  ["faturas", "banco"].forEach((p) => ($(`page-${p}`).hidden = pagina !== p));
   const titulos = {
-    inicio: ["Visão geral", "Seus gastos por categoria, mês a mês"],
     faturas: ["Faturas", "PicPay, Inter, C6 Bank e Neon num lugar só"],
     banco: ["", ""],
   };
   $("titulo-pagina").textContent = titulos[pagina][0];
   $("sub-pagina").textContent = titulos[pagina][1];
-  document.title = pagina === "inicio" ? "Controle de Finanças" : `${pagina === "banco" ? bancoPorId(estado.bancoAberto).nome : "Faturas"} · Controle de Finanças`;
+  document.title = `${pagina === "banco" ? bancoPorId(estado.bancoAberto).nome : "Faturas"} · Controle de Finanças`;
   window.scrollTo(0, 0);
   render();
   Object.values(graficos).forEach((g) => g.resize());
@@ -1044,14 +1021,21 @@ $("mes-input").onchange = (e) => mudarMes(e.target.value);
 window.addEventListener("hashchange", () => appIniciado && irParaPagina());
 window.addEventListener("resize", () => Object.values(graficos).forEach((g) => g.resize()));
 
-/* ================= Eventos: Início ================= */
-aoCriarGrafico["pizza-inicio"] = (c) => c.on("click", (p) => p.name && alternarFiltroCategoria(p.name));
-aoCriarGrafico["linha-inicio"] = (c) => cliqueNoMes(c, mesesDoGrafico);
-$("legenda-inicio").onclick = (e) => {
+/* ================= Eventos: Gastos ================= */
+$("atalho-gasto").onclick = () => {
+  if (estado.pagina !== "faturas") {
+    history.pushState(null, "", "#/faturas");
+    irParaPagina();
+  }
+  $("form-gasto").scrollIntoView({ block: "start" });
+};
+aoCriarGrafico["pizza-categorias"] = (c) => c.on("click", (p) => p.name && alternarFiltroCategoria(p.name));
+aoCriarGrafico["linha-categorias"] = (c) => cliqueNoMes(c, mesesDoGrafico);
+$("legenda-categorias").onclick = (e) => {
   const item = e.target.closest(".leg-item");
   if (item) alternarFiltroCategoria(item.dataset.chave);
 };
-$("filtro-inicio").onclick = (e) => {
+$("filtro-categorias").onclick = (e) => {
   if (e.target.closest("button")) alternarFiltroCategoria(estado.filtroCategoria);
 };
 $("seg-cartao-gasto").onclick = (e) => {
@@ -1128,7 +1112,7 @@ $("g-descricao").addEventListener("change", () => {
     estado.categoriaGasto = anterior.categoria;
     renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
       estado.categoriaGasto = cat;
-      renderInicio();
+      renderGastos();
     });
   }
 });
@@ -1217,7 +1201,7 @@ $("form-gasto").addEventListener("submit", (e) => {
   campos.descricao.focus();
 });
 
-$("lista-inicio").onclick = (e) => {
+$("lista-gastos").onclick = (e) => {
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este gasto?")) return;
   gastos = gastos.filter((g) => g.id !== btn.dataset.id);
