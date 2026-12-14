@@ -107,8 +107,6 @@ const estado = {
   cartaoGasto: "",
   formaGasto: "avista",
   jurosGasto: false,
-  categoriaParcela: null,
-  bancoParcela: null,
 };
 
 /* ================= Utilidades ================= */
@@ -798,17 +796,12 @@ function renderFaturas() {
     chip.innerHTML = `Filtrando: ${filtroNome} <button type="button" aria-label="Limpar filtro">✕</button>`;
   }
 
-  // Formulário de parcelamentos
-  renderSegBancos($("seg-bancos"), BANCOS, estado.bancoParcela);
-  renderChips($("chips-parcela"), estado.categoriaParcela, (cat) => {
-    estado.categoriaParcela = cat;
-    renderFaturas();
-  });
-  if (!$("p-inicio").value) $("p-inicio").value = estado.mes;
-  atualizarResumoParcela();
-
   // Lista de parcelamentos
-  const ativos = parcelamentos
+  // Compras parceladas no cartão entram aqui também, para não sumirem nos meses seguintes
+  const comprasParceladas = gastos
+    .filter((g) => g.banco && g.parcelas > 1)
+    .map((g) => ({ ...g, valor: g.valorParcela, mesInicio: mesDoGasto(g) }));
+  const ativos = [...parcelamentos, ...comprasParceladas]
     .filter((p) => !p.parcelas || diferencaMeses(p.mesInicio, estado.mes) < p.parcelas)
     .sort((a, b) => a.banco.localeCompare(b.banco) || b.valor - a.valor);
   $("lista-parcelas").innerHTML = ativos
@@ -847,7 +840,7 @@ function renderFaturas() {
     })
     .join("");
   $("vazio-parcelas").hidden = ativos.length > 0;
-  const totalParc = totalParcelasNoMes(estado.mes);
+  const totalParc = somar(ativos.filter((p) => parcelaNoMes(p, estado.mes)));
   $("parcelas-total").textContent = totalParc ? `${moeda.format(totalParc)} em ${soMes(estado.mes)}` : "";
 
   // Alertas: bancos, categorias e itens que subiram
@@ -865,21 +858,6 @@ function renderFaturas() {
 function alternarFiltroBanco(id) {
   estado.filtroBanco = estado.filtroBanco === id ? null : id;
   renderFaturas();
-}
-
-function atualizarResumoParcela() {
-  const valor = lerValor($("p-valor").value);
-  const n = parseInt($("p-parcelas").value, 10);
-  const inicio = $("p-inicio").value;
-  const el = $("p-resumo");
-  if (!(valor > 0) || !inicio) {
-    el.textContent = 'Deixe "Parcelas" vazio para um valor fixo sem fim (ex.: assinatura).';
-    return;
-  }
-  el.textContent =
-    n > 0
-      ? `${n}× de ${moeda.format(valor)} = ${moeda.format(n * valor)} · de ${nomeMesCurto(inicio)} até ${nomeMesCurto(somarMes(inicio, n - 1))}`
-      : `${moeda.format(valor)} todo mês a partir de ${nomeMesCurto(inicio)}, sem data para acabar`;
 }
 
 /* ================= Página: Banco ================= */
@@ -1068,22 +1046,38 @@ $("seg-cartao-gasto").onclick = (e) => {
   atualizarParcelado();
 };
 
-/* ---- À vista / parcelado (só para cartão) ---- */
+/* ---- À vista / parcelado / todo mês (só para cartão) ---- */
 function atualizarParcelado() {
   const noCartao = !!estado.cartaoGasto;
   const parcelado = noCartao && estado.formaGasto === "parcelado";
   $("bloco-forma").hidden = !noCartao;
   $("campos-parcelado").hidden = !parcelado;
+  const mensal = noCartao && estado.formaGasto === "mensal";
+  $("campo-meses").hidden = !mensal;
+  $("campo-qtd").hidden = mensal;
+  $("linha-valor").classList.toggle("sem-qtd", mensal);
+  $("g-valor-rotulo").textContent = mensal ? "Valor por mês" : "Valor total";
+  $("g-data-rotulo").textContent = mensal ? "Começa em" : "Data";
   $("campo-valor-parcela").hidden = !(parcelado && estado.jurosGasto);
   document.querySelectorAll("#seg-forma .seg-banco").forEach((b) => b.classList.toggle("ativo", b.dataset.forma === estado.formaGasto));
   document.querySelectorAll("#seg-juros .seg-banco").forEach((b) => b.classList.toggle("ativo", (b.dataset.juros === "1") === estado.jurosGasto));
 
   const resumo = $("g-resumo-parc");
   resumo.classList.remove("juros");
+  resumo.hidden = !noCartao;
   if (!noCartao) return;
   const valor = lerValor($("g-valor").value);
   const n = parseInt($("g-nparc").value, 10);
   const mes = ($("g-data").value || hojeISO()).slice(0, 7);
+  if (mensal) {
+    const meses = parseInt($("g-meses").value, 10);
+    const quanto = valor > 0 ? moeda.format(valor) : "O valor entra";
+    resumo.textContent =
+      meses > 0
+        ? `${quanto} por mês, de ${nomeMesCurto(mes)} até ${nomeMesCurto(somarMes(mes, meses - 1))}${valor > 0 ? ` · total ${moeda.format(arredondar(valor * meses))}` : ""}`
+        : `${quanto} todo mês a partir de ${nomeMesCurto(mes)}, sem data para acabar`;
+    return;
+  }
   if (!parcelado) {
     resumo.textContent = `${valor > 0 ? moeda.format(valor) : "Cai inteiro"} na fatura de ${nomeMes(mes)}.`;
     return;
@@ -1123,7 +1117,7 @@ $("seg-juros").onclick = (e) => {
   atualizarParcelado();
   if (estado.jurosGasto) $("g-vparc").focus();
 };
-["g-valor", "g-nparc", "g-vparc", "g-data"].forEach((id) => $(id).addEventListener("input", atualizarParcelado));
+["g-valor", "g-nparc", "g-vparc", "g-meses", "g-data"].forEach((id) => $(id).addEventListener("input", atualizarParcelado));
 // Ao escolher um item já usado, sugere a mesma categoria
 $("g-descricao").addEventListener("change", () => {
   const k = chaveItem($("g-descricao").value);
@@ -1144,6 +1138,7 @@ $("form-gasto").addEventListener("submit", (e) => {
   $("chips-gasto").classList.remove("invalido");
   $("g-nparc").classList.remove("invalido");
   $("g-vparc").classList.remove("invalido");
+  $("g-meses").classList.remove("invalido");
 
   const valor = lerValor(campos.valor.value);
   const quantidade = parseInt(campos.qtd.value, 10);
@@ -1151,13 +1146,21 @@ $("form-gasto").addEventListener("submit", (e) => {
   if (!estado.categoriaGasto) erros.push($("chips-gasto"));
   if (!campos.descricao.value.trim()) erros.push(campos.descricao);
   if (!(valor > 0)) erros.push(campos.valor);
-  if (!(quantidade >= 1)) erros.push(campos.qtd);
   if (!campos.data.value) erros.push(campos.data);
 
   const parcelado = !!estado.cartaoGasto && estado.formaGasto === "parcelado";
+  const mensal = !!estado.cartaoGasto && estado.formaGasto === "mensal";
+  if (!mensal && !(quantidade >= 1)) erros.push(campos.qtd);
+  const textoMeses = $("g-meses").value.trim();
+  const meses = textoMeses ? parseInt(textoMeses, 10) : null; // vazio = sem fim
   const nParcelas = parseInt($("g-nparc").value, 10);
   const valorParcelaJuros = lerValor($("g-vparc").value);
   let erroParcela = "";
+  // Número que o navegador não entende chega como texto vazio: não pode virar "sem fim"
+  if (mensal && ($("g-meses").validity.badInput || (textoMeses && !(meses >= 1)))) {
+    erros.push($("g-meses"));
+    erroParcela = "Informe os meses com um número, ou deixe vazio se não tem fim.";
+  }
   if (parcelado && !(nParcelas >= 2)) {
     erros.push($("g-nparc"));
     erroParcela = "Parcelado precisa de pelo menos 2 parcelas.";
@@ -1180,7 +1183,18 @@ $("form-gasto").addEventListener("submit", (e) => {
   }
   $("g-erro").textContent = "";
 
-  gastos.push({
+  if (mensal)
+    parcelamentos.push({
+      id: novoId(),
+      banco: estado.cartaoGasto,
+      categoria: estado.categoriaGasto,
+      descricao: campos.descricao.value.trim(),
+      valor,
+      parcelas: meses,
+      mesInicio: campos.data.value.slice(0, 7),
+      criadoEm: Date.now(),
+    });
+  else gastos.push({
     id: novoId(),
     categoria: estado.categoriaGasto,
     descricao: campos.descricao.value.trim(),
@@ -1200,12 +1214,15 @@ $("form-gasto").addEventListener("submit", (e) => {
   Nuvem.salvar();
   $("g-vparc").value = "";
   $("g-nparc").value = "2";
+  $("g-meses").value = "";
   estado.formaGasto = "avista";
   estado.jurosGasto = false;
 
   const mesLancado = campos.data.value.slice(0, 7);
   const ondeFoi = estado.cartaoGasto
-    ? ` na fatura ${bancoPorId(estado.cartaoGasto).nome} de ${soMes(mesLancado)}`
+    ? mensal
+      ? ` todo mês na fatura ${bancoPorId(estado.cartaoGasto).nome}`
+      : ` na fatura ${bancoPorId(estado.cartaoGasto).nome} de ${soMes(mesLancado)}`
     : "";
   campos.descricao.value = "";
   campos.valor.value = "";
@@ -1241,65 +1258,11 @@ $("legenda-faturas").onclick = (e) => {
 $("filtro-faturas").onclick = (e) => {
   if (e.target.closest("button")) alternarFiltroBanco(estado.filtroBanco);
 };
-$("seg-bancos").onclick = (e) => {
-  const btn = e.target.closest(".seg-banco");
-  if (!btn) return;
-  estado.bancoParcela = btn.dataset.banco;
-  $("seg-bancos").classList.remove("invalido");
-  renderSegBancos($("seg-bancos"), BANCOS, estado.bancoParcela);
-};
-["p-valor", "p-parcelas", "p-inicio"].forEach((id) => $(id).addEventListener("input", atualizarResumoParcela));
-
-$("form-parcela").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const campos = { descricao: $("p-descricao"), valor: $("p-valor"), parcelas: $("p-parcelas"), inicio: $("p-inicio") };
-  Object.values(campos).forEach((c) => c.classList.remove("invalido"));
-  ["chips-parcela", "seg-bancos"].forEach((id) => $(id).classList.remove("invalido"));
-
-  const valor = lerValor(campos.valor.value);
-  const textoParcelas = campos.parcelas.value.trim();
-  const parcelas = textoParcelas ? parseInt(textoParcelas, 10) : null;
-  const erros = [];
-  if (!estado.bancoParcela) erros.push($("seg-bancos"));
-  if (!estado.categoriaParcela) erros.push($("chips-parcela"));
-  if (!campos.descricao.value.trim()) erros.push(campos.descricao);
-  if (!(valor > 0)) erros.push(campos.valor);
-  if (textoParcelas && !(parcelas >= 1)) erros.push(campos.parcelas);
-  if (!campos.inicio.value) erros.push(campos.inicio);
-
-  if (erros.length) {
-    erros.forEach((el) => el.classList.add("invalido"));
-    $("p-erro").textContent = !estado.bancoParcela
-      ? "Escolha o banco."
-      : !estado.categoriaParcela
-        ? "Escolha uma categoria."
-        : "Preencha os campos destacados.";
-    return;
-  }
-  $("p-erro").textContent = "";
-
-  parcelamentos.push({
-    id: novoId(),
-    banco: estado.bancoParcela,
-    categoria: estado.categoriaParcela,
-    descricao: campos.descricao.value.trim(),
-    valor,
-    parcelas,
-    mesInicio: campos.inicio.value,
-    criadoEm: Date.now(),
-  });
-  Nuvem.salvar();
-  mostrarToast(`Lançado nas faturas do ${bancoPorId(estado.bancoParcela).nome}!`);
-  campos.descricao.value = "";
-  campos.valor.value = "";
-  campos.parcelas.value = "";
-  render();
-});
-
 $("lista-parcelas").onclick = (e) => {
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este parcelamento de todas as faturas?")) return;
   parcelamentos = parcelamentos.filter((p) => p.id !== btn.dataset.id);
+  gastos = gastos.filter((g) => g.id !== btn.dataset.id);
   Nuvem.salvar();
   render();
   mostrarToast("Parcelamento excluído.");
@@ -1322,7 +1285,7 @@ $("filtro-banco").onclick = (e) => {
 
 /* ================= Início ================= */
 $("g-data").value = hojeISO();
-$("p-inicio").value = estado.mes;
+atualizarParcelado();
 Nuvem.iniciar({
   lerRegistros: () => paraRegistros({ gastos, parcelamentos, categorias: categoriasExtras, alertas: alertasFechados }),
   aplicarRegistros,

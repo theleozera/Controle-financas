@@ -128,7 +128,7 @@
           </div>
         </div>
 
-        <div class="grid bloco">
+        <div class="grid">
           <form class="card form" id="form-gasto" novalidate>
             <div class="card-head"><h2>Novo gasto</h2></div>
 
@@ -142,33 +142,13 @@
               <div class="seg-bancos seg-4" id="seg-cartao-gasto"></div>
             </div>
 
-            <label class="field">
-              <span class="field-label">Item / descrição</span>
-              <input type="text" id="g-descricao" placeholder="Ex.: Monster, Aluguel, Posto Shell" maxlength="80" autocomplete="off" list="itens-conhecidos">
-              <datalist id="itens-conhecidos"></datalist>
-            </label>
-
-            <div class="row row-3">
-              <label class="field">
-                <span class="field-label">Valor total</span>
-                <span class="input-prefix"><span>R$</span><input type="text" id="g-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
-              </label>
-              <label class="field">
-                <span class="field-label">Qtd</span>
-                <input type="number" id="g-qtd" min="1" step="1" value="1">
-              </label>
-              <label class="field">
-                <span class="field-label">Data</span>
-                <input type="date" id="g-data">
-              </label>
-            </div>
-
             <div class="bloco-parcelado" id="bloco-forma" hidden>
               <div class="field">
-                <span class="field-label">Forma de pagamento no cartão</span>
-                <div class="seg-bancos seg-2" id="seg-forma">
+                <span class="field-label">Como vai pagar</span>
+                <div class="seg-bancos" id="seg-forma">
                   <button type="button" class="seg-banco ativo" data-forma="avista" style="--c:#22d3ee"><span class="chip-dot"></span>À vista</button>
                   <button type="button" class="seg-banco" data-forma="parcelado" style="--c:#8b5cf6"><span class="chip-dot"></span>Parcelado</button>
+                  <button type="button" class="seg-banco" data-forma="mensal" style="--c:#f472b6"><span class="chip-dot"></span>Todo mês</button>
                 </div>
               </div>
 
@@ -186,14 +166,39 @@
                 </div>
               </div>
 
+              <label class="field" id="campo-meses" hidden>
+                <span class="field-label">Por quantos meses</span>
+                <input type="number" id="g-meses" min="1" step="1" placeholder="Deixe vazio se não tem fim">
+              </label>
+
               <label class="field" id="campo-valor-parcela" hidden>
                 <span class="field-label">Valor de cada parcela (com juros)</span>
                 <span class="input-prefix"><span>R$</span><input type="text" id="g-vparc" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
               </label>
-
-              <p class="form-resumo" id="g-resumo-parc"></p>
             </div>
 
+            <label class="field">
+              <span class="field-label">Item / descrição</span>
+              <input type="text" id="g-descricao" placeholder="Ex.: Monster, Aluguel, Posto Shell" maxlength="80" autocomplete="off" list="itens-conhecidos">
+              <datalist id="itens-conhecidos"></datalist>
+            </label>
+
+            <div class="row row-3" id="linha-valor">
+              <label class="field">
+                <span class="field-label" id="g-valor-rotulo">Valor total</span>
+                <span class="input-prefix"><span>R$</span><input type="text" id="g-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
+              </label>
+              <label class="field" id="campo-qtd">
+                <span class="field-label">Qtd</span>
+                <input type="number" id="g-qtd" min="1" step="1" value="1">
+              </label>
+              <label class="field">
+                <span class="field-label" id="g-data-rotulo">Data</span>
+                <input type="date" id="g-data">
+              </label>
+            </div>
+
+            <p class="form-resumo" id="g-resumo-parc" hidden></p>
             <p class="erro" id="g-erro" role="alert"></p>
             <button type="submit" class="btn-primary">
               <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
@@ -201,74 +206,30 @@
             </button>
           </form>
 
-          <section class="card lista lista-gastos">
+          <div class="listas">
+          <section class="card lista">
             <div class="card-head">
               <h2 id="lista-gastos-titulo">Gastos do mês</h2>
             </div>
             <ul class="itens" id="lista-gastos"></ul>
             <div class="vazio" id="vazio-gastos">
               <p>Nenhum gasto neste mês.</p>
-              <span>Cadastre ao lado e acompanhe por aqui.</span>
+              <span>Cadastre em "Novo gasto" e acompanhe por aqui.</span>
             </div>
           </section>
-        </div>
-
-        <div class="grid">
-          <form class="card form" id="form-parcela" novalidate>
-            <div class="card-head">
-              <h2>Parcelamentos e valores fixos</h2>
-            </div>
-            <p class="form-ajuda">O que já vem todo mês na fatura, como uma dívida parcelada ou uma assinatura. Lance uma vez e ele entra sozinho em cada mês.</p>
-
-            <div class="field">
-              <span class="field-label">Banco</span>
-              <div class="seg-bancos seg-4" id="seg-bancos"></div>
-            </div>
-
-            <div class="field">
-              <span class="field-label">Categoria</span>
-              <div class="chips" id="chips-parcela"></div>
-            </div>
-
-            <label class="field">
-              <span class="field-label">Descrição</span>
-              <input type="text" id="p-descricao" placeholder="Ex.: Acordo Inter, Netflix" maxlength="80" autocomplete="off">
-            </label>
-
-            <div class="row row-parc">
-              <label class="field">
-                <span class="field-label">Valor por mês</span>
-                <span class="input-prefix"><span>R$</span><input type="text" id="p-valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></span>
-              </label>
-              <label class="field">
-                <span class="field-label">Parcelas</span>
-                <input type="number" id="p-parcelas" min="1" step="1" placeholder="Fixo">
-              </label>
-              <label class="field">
-                <span class="field-label">Mês da 1ª parcela</span>
-                <input type="month" id="p-inicio">
-              </label>
-            </div>
-            <p class="form-resumo" id="p-resumo">Deixe "Parcelas" vazio para um valor fixo sem fim (ex.: assinatura).</p>
-
-            <p class="erro" id="p-erro" role="alert"></p>
-            <button type="submit" class="btn-primary">
-              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-              Lançar nas faturas
-            </button>
-          </form>
 
           <section class="card lista">
             <div class="card-head">
-              <h2>Parcelamentos ativos</h2>
+              <h2>Parcelamentos e fixos ativos</h2>
               <span class="hint" id="parcelas-total"></span>
             </div>
             <ul class="itens" id="lista-parcelas"></ul>
             <div class="vazio" id="vazio-parcelas">
-              <p>Nenhum parcelamento lançado.</p>
-              <span>Cadastre ao lado o que já vem nas suas faturas.</span>
+              <p>Nenhum parcelamento ou valor fixo.</p>
+              <span>Cadastre como "Parcelado" ou "Todo mês" e ele aparece aqui.</span>
             </div>
           </section>
+          </div>
         </div>
       </section>
 

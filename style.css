@@ -248,6 +248,7 @@ button.nav-link { font: inherit; font-weight: 500; background: none; cursor: poi
 @keyframes pulsar { 0%, 100% { box-shadow: 0 0 10px rgba(255, 59, 92, 0.6); } 50% { box-shadow: 0 0 22px rgba(255, 59, 92, 1); } }
 
 /* ---------- Formulário e lista ---------- */
+.listas { display: grid; gap: 16px; min-width: 0; }
 .grid { display: grid; grid-template-columns: 400px 1fr; gap: 16px; align-items: start; }
 
 .form { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
@@ -445,13 +446,10 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
   background: rgba(139, 92, 246, 0.05);
   animation: entrar 0.25s ease;
 }
-.bloco-parcelado .form-resumo { margin-top: -4px; }
 .form-resumo.juros { color: #ff8da1; }
 .row-3 { grid-template-columns: 1.3fr 0.7fr 1.2fr; }
-.row-parc { grid-template-columns: 1.4fr 1fr; }
-.row-parc > :last-child { grid-column: 1 / -1; }
+.row-3.sem-qtd { grid-template-columns: 1fr 1fr; }
 input[type="number"] { font-family: var(--mono); font-weight: 600; }
-.form-ajuda { color: var(--muted); font-size: 0.85rem; line-height: 1.45; margin-top: -8px; }
 .form-resumo { color: var(--accent-2); font-size: 0.82rem; margin-top: -6px; }
 
 /* ---------- Parcelamentos ---------- */
@@ -591,14 +589,15 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
 
   /* Novo gasto logo depois dos cartões, depois os gráficos e por último as listas detalhadas */
   #page-faturas { display: flex; flex-direction: column; }
-  #page-faturas .grid { display: contents; }
+  #page-faturas .grid, .listas { display: contents; }
   #page-faturas .form, #page-faturas .charts, #page-faturas .lista { margin-bottom: 14px; }
   #form-gasto { order: 1; }
   #page-faturas .charts { order: 2; }
-  .lista-gastos { order: 3; }
-  #form-parcela { order: 4; }
-  #page-faturas .lista:not(.lista-gastos) { order: 5; }
+  #page-faturas .lista { order: 3; }
   .form { padding: 16px; }
+  .bloco-parcelado { padding: 12px; }
+  #seg-forma { grid-template-columns: repeat(3, auto); gap: 6px; }
+  #seg-forma .seg-banco { padding: 11px 4px; gap: 5px; font-size: 0.82rem; white-space: nowrap; }
   .lista { padding: 16px; }
   .item { padding-left: 0; padding-right: 0; gap: 10px; }
   .item-titulo { white-space: normal; overflow-wrap: anywhere; }
@@ -610,7 +609,7 @@ input[type="number"] { font-family: var(--mono); font-weight: 600; }
   input { font-size: 16px; min-width: 0; }
   input[type="date"], input[type="month"] { -webkit-appearance: none; appearance: none; min-height: 46px; }
   .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .row-3 > :last-child { grid-column: 1 / -1; }
+  .row-3:not(.sem-qtd) > :last-child { grid-column: 1 / -1; }
   .seg-4 { grid-template-columns: repeat(2, 1fr); }
   .banco-hero { grid-template-columns: 1fr 1fr; padding: 22px; }
   .hero-mini { padding-left: 0; border-left: none; }
