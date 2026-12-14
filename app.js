@@ -27,7 +27,8 @@ const CORES_POR_ASSUNTO = [
   ["#94a3b8", /aluguel|condominio|financiamento/], // cinza
   ["#3b82f6", /\bcasa\b|moradia|movel|moveis|reforma/], // azul
   ["#fb923c", /gasolina|combustivel|\bposto\b|\bcarro\b|\bmoto\b/], // laranja
-  ["#f472b6", /lazer|diversao|festa|viagem|passeio/], // rosa
+  ["#7dd3fc", /viagem|viagens|ferias|hotel/], // azul claro
+  ["#f472b6", /lazer|diversao|festa|passeio/], // rosa
   ["#facc15", /assinatura|streaming|netflix/], // amarelo
   ["#22c55e", /comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // verde
   ["#a3e635", /mercado|feira|acougue/], // limão
