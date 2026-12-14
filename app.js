@@ -7,7 +7,7 @@ const CHAVES = {
   faturasAntigas: "controle-financas:faturas",
 };
 
-const CATEGORIAS_PADRAO = ["Casa", "Comida", "Gasolina", "Lazer"];
+const CATEGORIAS_PADRAO = ["Casa", "Luz", "Água", "Mercado", "Gasolina", "Lazer"];
 
 // Fatura = mês da data da compra: de 1 a 31/12 é dezembro, 1/01 já é janeiro
 // cor: gráficos e etiquetas; cor2: fundo do cartão
@@ -25,18 +25,18 @@ const corVisivel = (cor) => (cor === PRETO ? "#d4d4d8" : cor);
 const CORES_POR_ASSUNTO = [
   [PRETO, /antes do app/],
   ["#94a3b8", /aluguel|condominio|financiamento/], // cinza
-  ["#3b82f6", /\bcasa\b|moradia|movel|moveis|reforma/], // azul
+  ["#ef4444", /\bcasa\b|moradia|movel|moveis|reforma/], // vermelho
+  ["#facc15", /\bluz\b|energia/], // amarelo
+  ["#3b82f6", /\bagua\b/], // azul
   ["#fb923c", /gasolina|combustivel|\bposto\b|\bcarro\b|\bmoto\b/], // laranja
   ["#7dd3fc", /viagem|viagens|ferias|hotel/], // azul claro
   ["#f472b6", /lazer|diversao|festa|passeio/], // rosa
-  ["#facc15", /assinatura|streaming|netflix/], // amarelo
-  ["#22c55e", /comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // verde
-  ["#a3e635", /mercado|feira|acougue/], // limão
-  ["#ef4444", /\bluz\b|energia/], // vermelho
-  ["#22d3ee", /transporte|onibus|uber|passagem|\bagua\b|internet|celular/], // ciano
+  ["#8b5cf6", /assinatura|streaming|netflix/], // roxo
+  ["#22c55e", /mercado|feira|acougue|comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // verde
+  ["#22d3ee", /transporte|onibus|uber|passagem|internet|celular/], // ciano
   ["#2dd4bf", /saude|farmacia|remedio|medico|dentista|academia/], // verde-água
   ["#e879f9", /roupa|beleza|presente|cabelo/], // lilás
-  ["#8b5cf6", /\bpets?\b|cachorro|\bgatos?\b|educacao|curso|estudo|escola|faculdade/], // roxo
+  ["#a3e635", /\bpets?\b|cachorro|\bgatos?\b|educacao|curso|estudo|escola|faculdade/], // limão
 ];
 const MESES_NO_GRAFICO = 6;
 const MESES_FUTUROS = 6;
