@@ -9,16 +9,31 @@ const CHAVES = {
 
 const CATEGORIAS_PADRAO = ["Casa", "Gasolina", "Lazer"];
 
-// vence: dia do vencimento, sempre no mês seguinte ao da fatura
+// Fatura = mês da data da compra: de 1 a 31/12 é dezembro, 1/01 já é janeiro
+// cor: gráficos e etiquetas; cor2: fundo do cartão
 const BANCOS = [
-  { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d", vence: 10 },
-  { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200", vence: 7 },
-  { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#a1a1aa", cor2: "#18181b", vence: 5 },
-  { id: "neon", nome: "Neon", letra: "N", cor: "#7dd3fc", cor2: "#0c3a52", vence: 5 },
+  { id: "picpay", nome: "PicPay", letra: "P", cor: "#21c25e", cor2: "#063d1d" },
+  { id: "inter", nome: "Inter", letra: "i", cor: "#ff7a00", cor2: "#4a2200" },
+  { id: "c6", nome: "C6 Bank", letra: "C6", cor: "#f4f4f5", cor2: "#000000" },
+  { id: "neon", nome: "Neon", letra: "N", cor: "#7dd3fc", cor2: "#0c3a52" },
 ];
 const SEM_CARTAO = { id: "", nome: "Pix / dinheiro", letra: "$", cor: "#22d3ee" };
 
 const PALETA = ["#8b5cf6", "#22d3ee", "#f472b6", "#facc15", "#34d399", "#fb923c", "#60a5fa", "#f43f5e", "#a3e635", "#e879f9"];
+const CORES_POR_ASSUNTO = [
+  ["#94a3b8", /antes do app/], // cinza: passado
+  ["#8b5cf6", /aluguel|condominio|financiamento/], // roxo
+  ["#3b82f6", /\bcasa\b|moradia|movel|moveis|reforma/], // azul
+  ["#facc15", /gasolina|combustivel|\bposto\b|\bcarro\b|\bmoto\b|\bluz\b|energia/], // amarelo
+  ["#f472b6", /lazer|diversao|festa|viagem|passeio/], // rosa
+  ["#ef4444", /assinatura|streaming|netflix/], // vermelho
+  ["#4ade80", /mercado|feira|acougue/], // verde
+  ["#fb923c", /comida|alimentacao|restaurante|lanche|ifood|delivery|padaria/], // laranja
+  ["#22d3ee", /transporte|onibus|uber|passagem|\bagua\b|internet|celular/], // ciano
+  ["#2dd4bf", /saude|farmacia|remedio|medico|dentista|academia/], // verde-água
+  ["#e879f9", /roupa|beleza|presente|cabelo/], // lilás
+  ["#a3e635", /\bpets?\b|cachorro|\bgatos?\b|educacao|curso|estudo|escola|faculdade/], // limão
+];
 const MESES_NO_GRAFICO = 6;
 const MESES_FUTUROS = 6;
 
@@ -180,11 +195,6 @@ const qtd = (x) => (x.quantidade == null ? 1 : Number(x.quantidade) || 0);
 const arredondar = (v) => Math.round(v * 100) / 100;
 const mesDoGasto = (g) => g.data.slice(0, 7);
 
-// A fatura leva o nome do mês das compras e vence no mês seguinte: a de dezembro vence em janeiro
-function vencimentoCurto(banco, mes) {
-  return `${String(banco.vence).padStart(2, "0")}/${somarMes(mes, 1).slice(5)}`;
-}
-
 // "Monster ", "monster" e "MONSTER" contam como o mesmo item
 function chaveItem(texto) {
   return (texto || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
@@ -199,9 +209,20 @@ function categorias() {
   ];
   return [...new Set(todas.filter(Boolean))];
 }
+// Cor que lembra o assunto da categoria; null quando o nome não diz nada
+function corPeloNome(cat) {
+  const nome = chaveItem(cat);
+  return CORES_POR_ASSUNTO.find(([, assunto]) => assunto.test(nome))?.[0] || null;
+}
 function corCategoria(cat) {
-  const i = categorias().indexOf(cat);
-  return PALETA[Math.max(i, 0) % PALETA.length];
+  const direta = corPeloNome(cat);
+  if (direta) return direta;
+  // As demais usam as cores da paleta que sobraram, na ordem em que foram criadas
+  const todas = categorias();
+  const usadas = new Set(todas.map(corPeloNome));
+  const livres = PALETA.filter((c) => !usadas.has(c));
+  const cores = livres.length ? livres : PALETA;
+  return cores[Math.max(todas.filter((c) => !corPeloNome(c)).indexOf(cat), 0) % cores.length];
 }
 function bancoPorId(id) {
   return BANCOS.find((b) => b.id === id) || SEM_CARTAO;
@@ -744,10 +765,10 @@ function renderFaturas() {
     }
     const nParc = itens.filter((i) => i.tipo === "parcela").length;
     const nComp = itens.length - nParc;
-    return `<a href="#/banco/${b.id}" class="banco-card" style="--c:${b.cor};--c2:${b.cor2}">
+    return `<a href="#/banco/${b.id}" class="banco-card banco-${b.id}" style="--c:${b.cor};--c2:${b.cor2}">
       <span class="banco-chip-card"></span>
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label"><span class="so-tela-larga">Fatura de ${soMes(estado.mes)} · </span>vence ${vencimentoCurto(b, estado.mes)}</span>
+      <span class="banco-label so-tela-larga">Fatura de ${soMes(estado.mes)}</span>
       <span class="banco-valor">${moeda.format(valor)}</span>
       <span class="banco-var ${antes ? "" : "so-tela-larga"}">${variacao}</span>
       <span class="banco-abrir">${nComp} ${nComp === 1 ? "compra" : "compras"} · ${nParc} ${nParc === 1 ? "parcela" : "parcelas"} — ver detalhes
@@ -877,12 +898,13 @@ function renderBanco() {
 
   // Destaque
   const hero = $("banco-hero");
+  hero.className = `banco-hero banco-${b.id}`;
   hero.style.setProperty("--c", b.cor);
   hero.style.setProperty("--c2", b.cor2);
   hero.innerHTML = `
     <div class="hero-principal">
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label">Fatura de ${nomeMes(estado.mes)} · vence ${vencimentoCurto(b, estado.mes)}</span>
+      <span class="banco-label">Fatura de ${nomeMes(estado.mes)}</span>
       <div class="banco-valor">${moeda.format(total)}</div>
     </div>
     <div class="hero-mini"><span>Compras</span><strong>${moeda.format(somar(compras))}</strong></div>
@@ -900,8 +922,8 @@ function renderBanco() {
   const grupos = [...agruparItens(filtrados).values()].sort((a, b2) => b2.valor - a.valor);
   const corBase = estado.filtroCatBanco ? corCategoria(estado.filtroCatBanco) : null;
   // Cada item ganha uma cor própria, começando pela cor da categoria
-  const inicioPaleta = estado.filtroCatBanco ? Math.max(categorias().indexOf(estado.filtroCatBanco), 0) : 0;
-  const tons = (i) => PALETA[(inicioPaleta + i) % PALETA.length];
+  const cores = corBase ? [corBase, ...PALETA.filter((c) => c !== corBase)] : PALETA;
+  const tons = (i) => cores[i % cores.length];
   grafico("itens-banco").setOption(opcaoItens(grupos.map((g, i) => ({ ...g, cor: tons(i) }))), true);
   $("itens-banco-titulo").textContent = estado.filtroCatBanco ? `Itens de ${estado.filtroCatBanco}` : "Todos os itens";
   const chip = $("filtro-banco");
@@ -1061,15 +1083,13 @@ function atualizarParcelado() {
   if (!noCartao) return;
   const valor = lerValor($("g-valor").value);
   const n = parseInt($("g-nparc").value, 10);
-  const banco = bancoPorId(estado.cartaoGasto);
   const mes = ($("g-data").value || hojeISO()).slice(0, 7);
-  const vence = vencimentoCurto(banco, mes);
   if (!parcelado) {
-    resumo.textContent = `${valor > 0 ? moeda.format(valor) : "Cai inteiro"} na fatura de ${nomeMes(mes)} (vence ${vence}).`;
+    resumo.textContent = `${valor > 0 ? moeda.format(valor) : "Cai inteiro"} na fatura de ${nomeMes(mes)}.`;
     return;
   }
   if (!(valor > 0) || !(n >= 2)) {
-    resumo.textContent = `Informe o valor total e o número de parcelas. A 1ª cai na fatura de ${nomeMes(mes)} (vence ${vence}).`;
+    resumo.textContent = `Informe o valor total e o número de parcelas. A 1ª cai na fatura de ${nomeMes(mes)}.`;
     return;
   }
   const ate = nomeMesCurto(somarMes(mes, n - 1));

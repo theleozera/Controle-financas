@@ -428,6 +428,11 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
 .banco-abrir { font-size: 0.78rem; color: rgba(255, 255, 255, 0.75); margin-top: 6px; display: flex; align-items: center; gap: 4px; }
 .banco-abrir svg { width: 14px; height: 14px; }
 
+/* C6 é preto: sem o brilho da cor do banco no fundo */
+.banco-card.banco-c6, .banco-hero.banco-c6 { background: linear-gradient(135deg, #000, #050505); border-color: rgba(255, 255, 255, 0.22); }
+.banco-c6 .banco-logo { background: #000; color: #fff; border: 1px solid rgba(255, 255, 255, 0.45); }
+.banco-hero.banco-c6 { box-shadow: none; }
+
 /* ---------- Novos campos ---------- */
 .seg-4 { grid-template-columns: repeat(2, 1fr); }
 .seg-4 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
