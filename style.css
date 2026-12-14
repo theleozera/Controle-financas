@@ -200,6 +200,12 @@ button.nav-link { font: inherit; font-weight: 500; background: none; cursor: poi
 .leg-valor { font-family: var(--mono); font-weight: 600; }
 .leg-pct { color: var(--muted); font-size: 0.78rem; text-align: right; }
 
+.modo { margin-left: auto; display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--border-strong); }
+.modo button {
+  padding: 6px 12px; border: none; border-radius: 999px; background: none; cursor: pointer;
+  color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600;
+}
+.modo button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .filtros { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .filtros[hidden] { display: none; }
 .filtro-chip {

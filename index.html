@@ -113,7 +113,10 @@
           <div class="card chart-card">
             <div class="card-head">
               <h2>Gastos por categoria</h2>
-              <span class="hint">Clique numa fatia para filtrar</span>
+              <div class="modo" id="modo-categorias" role="group" aria-label="O que entra no gráfico">
+                <button type="button" data-modo="mes" aria-pressed="true" title="O que foi comprado neste mês">No mês</button>
+                <button type="button" data-modo="total" aria-pressed="false" title="Inclui as parcelas que caem neste mês">Ao total</button>
+              </div>
             </div>
             <div class="chart chart-pizza" id="pizza-categorias"></div>
             <div class="legenda" id="legenda-categorias"></div>

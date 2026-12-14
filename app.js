@@ -107,6 +107,7 @@ const estado = {
   bancoAberto: null,
   mes: mesDeHoje(),
   filtroCategoria: null,
+  modoCategorias: "mes", // ou "total" (ver gastosPorCategoria)
   filtroBanco: null,
   filtroCatBanco: null,
   categoriaGasto: null,
@@ -783,7 +784,16 @@ function botoesDoItem(id, nome, podeExcluir = true) {
 const SEM_DETALHE = "antes do app";
 
 // Gastos do mês + o que é cobrado todo mês (assinaturas, contas fixas)
-function gastosPorCategoria(mes, bancoId) {
+// modo "mes": o que foi comprado no mês, pelo valor inteiro
+// modo "total": tudo o que pesa no mês, com as parcelas de compras antigas (cada uma pelo valor da parcela)
+function gastosPorCategoria(mes, bancoId, modo = "mes") {
+  if (modo === "total") {
+    const semCartao = gastos.filter((g) => !g.banco && mesDoGasto(g) === mes);
+    const daFatura = itensDaFatura(mes)
+      .filter((i) => chaveItem(i.categoria) !== SEM_DETALHE)
+      .map((i) => (i.data ? i : { ...i, data: `${mes}-01`, parcelas: null, fixo: true }));
+    return [...semCartao, ...daFatura].filter((g) => !bancoId || g.banco === bancoId);
+  }
   const fixos = parcelamentos
     .filter((p) => parcelaNoMes(p, mes) && chaveItem(p.categoria) !== SEM_DETALHE)
     .map((p) => ({ ...p, quantidade: 1, data: `${mes}-01`, parcelas: null, fixo: true }));
@@ -806,17 +816,19 @@ function renderFiltros() {
 }
 
 function renderGastos() {
-  const doMes = gastosPorCategoria(estado.mes, estado.filtroBanco);
+  const modo = estado.modoCategorias;
+  const doMes = gastosPorCategoria(estado.mes, estado.filtroBanco, modo);
+  document.querySelectorAll("#modo-categorias button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.modo === modo));
   const total = somar(doMes);
   const fatias = fatiasPorCategoria(doMes);
 
   // Pizza + legenda
-  grafico("pizza-categorias").setOption(opcaoPizza(fatias, total, estado.filtroCategoria, "gasto no mês"), true);
+  grafico("pizza-categorias").setOption(opcaoPizza(fatias, total, estado.filtroCategoria, modo === "total" ? "total com parcelas" : "gasto no mês"), true);
   renderLegenda($("legenda-categorias"), fatias, total, estado.filtroCategoria);
 
   // Linha
   const meses = mesesDoGrafico();
-  const porMes = meses.map((m) => gastosPorCategoria(m, estado.filtroBanco));
+  const porMes = meses.map((m) => gastosPorCategoria(m, estado.filtroBanco, modo));
   const cats = estado.filtroCategoria
     ? [estado.filtroCategoria]
     : categorias().filter((c) => porMes.some((lista) => lista.some((g) => g.categoria === c)));
@@ -850,11 +862,11 @@ function renderGastos() {
             <span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span>
             <span class="tag" style="--c:${banco.cor}">${banco.nome}</span>
             ${g.parcelas > 1 ? `<span class="tag" style="--c:${g.juros ? "#ff3b5c" : "#8b5cf6"}">${g.parcelas}× ${moeda.format(g.valorParcela)}${g.juros ? " c/ juros" : ""}</span>` : ""}
-            ${g.fixo ? "todo mês" : formatarData(g.data)}
+            ${g.fixo ? "todo mês" : g.totalParcelas ? `parcela ${g.numero} de ${g.totalParcelas}` : formatarData(g.data)}
           </div>
         </div>
         <div class="item-valor">${moeda.format(g.valor)}</div>
-        ${botoesDoItem(g.id, "gasto", !g.fixo) /* excluir um fixo tiraria de todos os meses: isso fica na lista de fixos */}
+        ${botoesDoItem(g.id, "gasto", !g.fixo && !(g.numero > 1)) /* excluir um fixo ou parcela tiraria de todos os meses: isso fica na lista de ativos */}
       </li>`;
     })
     .join("");
@@ -1150,6 +1162,12 @@ $("atalho-gasto").onclick = () => {
 };
 aoCriarGrafico["pizza-categorias"] = (c) => c.on("click", (p) => p.name && alternarFiltroCategoria(p.name));
 aoCriarGrafico["linha-categorias"] = (c) => cliqueNoMes(c, mesesDoGrafico);
+$("modo-categorias").onclick = (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  estado.modoCategorias = btn.dataset.modo;
+  renderGastos();
+};
 $("legenda-categorias").onclick = (e) => {
   const item = e.target.closest(".leg-item");
   if (item) alternarFiltroCategoria(item.dataset.chave);
