@@ -385,6 +385,7 @@ input:focus { border-color: var(--accent); background: rgba(139, 92, 246, 0.06);
   display: grid; place-items: center;
   opacity: 0; transition: opacity 0.15s, background 0.15s, color 0.15s;
 }
+.sem-excluir { width: 32px; }
 .item:hover .btn-excluir, .btn-excluir:focus { opacity: 1; }
 .btn-excluir:hover { background: rgba(255, 59, 92, 0.15); color: var(--danger); }
 

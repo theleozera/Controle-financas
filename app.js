@@ -670,8 +670,19 @@ function renderSegBancos(container, opcoes, selecionado) {
 }
 
 /* ================= Gastos por categoria (dentro de Faturas) ================= */
+// Faturas antigas lançadas num valor só: contam na fatura, mas não dizem com o que foi gasto
+const SEM_DETALHE = "antes do app";
+
+// Gastos do mês + o que é cobrado todo mês (assinaturas, contas fixas)
+function gastosPorCategoria(mes) {
+  const fixos = parcelamentos
+    .filter((p) => parcelaNoMes(p, mes) && chaveItem(p.categoria) !== SEM_DETALHE)
+    .map((p) => ({ ...p, quantidade: 1, data: `${mes}-01`, parcelas: null, fixo: true }));
+  return [...gastos.filter((g) => mesDoGasto(g) === mes), ...fixos];
+}
+
 function renderGastos() {
-  const doMes = gastos.filter((g) => mesDoGasto(g) === estado.mes);
+  const doMes = gastosPorCategoria(estado.mes);
   const total = somar(doMes);
   const fatias = fatiasPorCategoria(doMes);
 
@@ -681,13 +692,14 @@ function renderGastos() {
 
   // Linha
   const meses = mesesDoGrafico();
+  const porMes = meses.map(gastosPorCategoria);
   const cats = estado.filtroCategoria
     ? [estado.filtroCategoria]
-    : categorias().filter((c) => gastos.some((g) => g.categoria === c && meses.includes(mesDoGasto(g))));
+    : categorias().filter((c) => porMes.some((lista) => lista.some((g) => g.categoria === c)));
   const series = cats.map((c) => ({
     nome: c,
     cor: corCategoria(c),
-    valores: meses.map((m) => somar(gastos.filter((g) => g.categoria === c && mesDoGasto(g) === m))),
+    valores: porMes.map((lista) => somar(lista.filter((g) => g.categoria === c))),
   }));
   grafico("linha-categorias").setOption(opcaoLinha(meses, estado.mes, series), true);
 
@@ -717,11 +729,11 @@ function renderGastos() {
             <span class="tag" style="--c:${cor}">${escapar(g.categoria)}</span>
             <span class="tag" style="--c:${banco.cor}">${banco.nome}</span>
             ${g.parcelas > 1 ? `<span class="tag" style="--c:${g.juros ? "#ff3b5c" : "#8b5cf6"}">${g.parcelas}× ${moeda.format(g.valorParcela)}${g.juros ? " c/ juros" : ""}</span>` : ""}
-            ${formatarData(g.data)}
+            ${g.fixo ? "todo mês" : formatarData(g.data)}
           </div>
         </div>
         <div class="item-valor">${moeda.format(g.valor)}</div>
-        <button class="btn-excluir" type="button" data-id="${g.id}" aria-label="Excluir gasto"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+        ${g.fixo ? `<span class="sem-excluir"></span>` /* excluir tiraria de todos os meses: isso fica na lista de fixos */ : `<button class="btn-excluir" type="button" data-id="${g.id}" aria-label="Excluir gasto"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>`}
       </li>`;
     })
     .join("");
@@ -848,7 +860,7 @@ function renderFaturas() {
   const gastosDoAnterior = gastos.filter((g) => mesDoGasto(g) === mesAnt);
   renderAlertas($("alertas-faturas"), [
     ...alertasPorValor("fatura", doMes, doAnterior, (i) => i.banco, (id) => `Fatura ${bancoPorId(id).nome}`, "A fatura ficou em"),
-    ...alertasPorValor("gasto", gastosDoMes, gastosDoAnterior, (g) => g.categoria, (c) => c, "Você gastou"),
+    ...alertasPorValor("gasto", gastosPorCategoria(estado.mes), gastosPorCategoria(mesAnt), (g) => g.categoria, (c) => c, "Você gastou"),
     ...alertasPorItem("gasto", gastosDoMes, gastosDoAnterior),
   ]);
 
