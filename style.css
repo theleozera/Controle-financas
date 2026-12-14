@@ -200,6 +200,8 @@ button.nav-link { font: inherit; font-weight: 500; background: none; cursor: poi
 .leg-valor { font-family: var(--mono); font-weight: 600; }
 .leg-pct { color: var(--muted); font-size: 0.78rem; text-align: right; }
 
+.filtros { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.filtros[hidden] { display: none; }
 .filtro-chip {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 5px 8px 5px 12px;
