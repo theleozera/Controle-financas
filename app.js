@@ -57,7 +57,7 @@ function ler(chave, padrao) {
 // Preenchidos depois do login, com o que está na conta (ver nuvem.js)
 let gastos = [];
 let parcelamentos = [];
-let categoriasExtras = [];
+let categoriasSalvas = []; // { nome, cor, oculta, criadaEm }: as criadas por você e as que tiveram a cor trocada ou foram excluídas
 let alertasFechados = [];
 
 // Cada lançamento vira um registro { "tipo|id": conteudo } na conta
@@ -65,7 +65,7 @@ function paraRegistros(d) {
   const registros = {};
   d.gastos.forEach((g) => (registros[`gasto|${g.id}`] = g));
   d.parcelamentos.forEach((p) => (registros[`parcelamento|${p.id}`] = p));
-  d.categorias.forEach((nome) => (registros[`categoria|${nome}`] = { nome }));
+  d.categorias.forEach((c) => (registros[`categoria|${c.nome}`] = { ...c }));
   d.alertas.forEach((chave) => (registros[`alerta|${chave}`] = { chave }));
   return registros;
 }
@@ -74,7 +74,9 @@ function aplicarRegistros(registros) {
   const porCriacao = (x, y) => (x.criadoEm || 0) - (y.criadoEm || 0);
   gastos = doTipo("gasto").sort(porCriacao);
   parcelamentos = doTipo("parcelamento").sort(porCriacao);
-  categoriasExtras = doTipo("categoria").map((c) => c.nome);
+  categoriasSalvas = doTipo("categoria")
+    .map((c) => ({ ...c }))
+    .sort((x, y) => (x.criadaEm || 0) - (y.criadaEm || 0) || x.nome.localeCompare(y.nome));
   alertasFechados = doTipo("alerta").map((x) => x.chave);
   if (appIniciado) render();
 }
@@ -90,7 +92,7 @@ function lerLegado() {
   return paraRegistros({
     gastos: [...ler(CHAVES.gastos, []), ...deFatura].map(comId),
     parcelamentos: ler(CHAVES.parcelamentos, []).map(comId),
-    categorias: ler(CHAVES.categorias, []),
+    categorias: ler(CHAVES.categorias, []).map((nome) => ({ nome })),
     alertas: ler(CHAVES.alertasFechados, []),
   });
 }
@@ -108,6 +110,8 @@ const estado = {
   filtroBanco: null,
   filtroCatBanco: null,
   categoriaGasto: null,
+  editandoCategorias: false,
+  editandoGasto: null, // id do lançamento aberto na ficha
   cartaoGasto: "",
   formaGasto: "avista",
   jurosGasto: false,
@@ -205,26 +209,39 @@ function chaveItem(texto) {
 function categorias() {
   const todas = [
     ...CATEGORIAS_PADRAO,
-    ...categoriasExtras,
+    ...categoriasSalvas.map((c) => c.nome),
     ...gastos.map((g) => g.categoria),
     ...parcelamentos.map((p) => p.categoria),
   ];
   return [...new Set(todas.filter(Boolean))];
+}
+const categoriaSalva = (nome) => categoriasSalvas.find((c) => c.nome === nome);
+// As que aparecem para escolher no novo gasto
+function categoriasDaFicha() {
+  return categorias().filter((c) => !categoriaSalva(c)?.oculta || c === estado.categoriaGasto);
 }
 // Cor que lembra o assunto da categoria; null quando o nome não diz nada
 function corPeloNome(cat) {
   const nome = chaveItem(cat);
   return CORES_POR_ASSUNTO.find(([, assunto]) => assunto.test(nome))?.[0] || null;
 }
-function corCategoria(cat) {
-  const direta = corPeloNome(cat);
-  if (direta) return direta;
-  // As demais usam as cores da paleta que sobraram, na ordem em que foram criadas
-  const todas = categorias();
-  const usadas = new Set(todas.map(corPeloNome));
+// Quase preto some no fundo do site: vira o preto com contorno claro
+function corSegura(cor) {
+  const n = parseInt(cor.slice(1), 16);
+  return Math.max((n >> 16) & 255, (n >> 8) & 255, n & 255) < 60 ? PRETO : cor;
+}
+const corDefinida = (cat) => categoriaSalva(cat)?.cor || corPeloNome(cat);
+function coresLivres() {
+  const usadas = new Set(categorias().map(corDefinida));
   const livres = PALETA.filter((c) => !usadas.has(c));
-  const cores = livres.length ? livres : PALETA;
-  return cores[Math.max(todas.filter((c) => !corPeloNome(c)).indexOf(cat), 0) % cores.length];
+  return livres.length ? livres : PALETA;
+}
+function corCategoria(cat) {
+  const direta = corDefinida(cat);
+  if (direta) return corSegura(direta);
+  // As demais usam as cores da paleta que sobraram, na ordem em que foram criadas
+  const cores = coresLivres();
+  return cores[Math.max(categorias().filter((c) => !corDefinida(c)).indexOf(cat), 0) % cores.length];
 }
 function bancoPorId(id) {
   return BANCOS.find((b) => b.id === id) || SEM_CARTAO;
@@ -628,44 +645,122 @@ function textoVariacao(atual, anterior) {
 }
 
 /* ================= Seletores (chips e bancos) ================= */
-function renderChips(container, selecionada, aoSelecionar) {
-  container.innerHTML =
-    categorias()
+function renderChips() {
+  const editando = estado.editandoCategorias;
+  $("chips-gasto").classList.toggle("editando", editando);
+  $("chips-gasto").innerHTML =
+    categoriasDaFicha()
       .map(
-        (c) => `<button type="button" class="chip ${c === selecionada ? "ativo" : ""}" data-cat="${escapar(c)}" style="--c:${corCategoria(c)}">
-          <span class="chip-dot"></span>${escapar(c)}</button>`
+        (c) => `<button type="button" class="chip ${!editando && c === estado.categoriaGasto ? "ativo" : ""}" data-cat="${escapar(c)}" style="--c:${corCategoria(c)}">
+          <span class="chip-dot"></span>${escapar(c)}${editando ? ICONE_LAPIS : ""}</button>`
       )
-      .join("") + `<button type="button" class="chip chip-nova" data-nova="1">+ Nova</button>`;
-
-  container.onclick = (e) => {
-    const chip = e.target.closest(".chip");
-    if (!chip) return;
-    container.classList.remove("invalido");
-    if (chip.dataset.nova) {
-      chip.outerHTML = `<span class="chip-input"><input type="text" maxlength="24" placeholder="Nome da categoria"><button type="button">OK</button></span>`;
-      const input = container.querySelector(".chip-input input");
-      const confirmar = () => {
-        const nome = input.value.trim();
-        if (!nome) return renderChips(container, selecionada, aoSelecionar);
-        const existente = categorias().find((c) => c.toLowerCase() === nome.toLowerCase());
-        if (!existente) {
-          categoriasExtras.push(nome);
-          Nuvem.salvar();
-        }
-        aoSelecionar(existente || nome);
-        if (!existente) render(); // a categoria nova aparece nos dois formulários
-      };
-      input.focus();
-      input.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") { ev.preventDefault(); confirmar(); }
-        if (ev.key === "Escape") renderChips(container, selecionada, aoSelecionar);
-      });
-      container.querySelector(".chip-input button").onclick = confirmar;
-      return;
-    }
-    aoSelecionar(chip.dataset.cat);
-  };
+      .join("") +
+    (editando
+      ? `<button type="button" class="chip chip-nova" data-acao="pronto">Pronto</button>`
+      : `<button type="button" class="chip chip-nova" data-acao="nova">+ Nova</button>
+         <button type="button" class="chip chip-nova" data-acao="editar">${ICONE_LAPIS}Editar</button>`);
 }
+const ICONE_LAPIS = `<svg class="lapis" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>`;
+
+$("chips-gasto").onclick = (e) => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  $("chips-gasto").classList.remove("invalido");
+  const { acao, cat } = chip.dataset;
+  if (acao === "nova") return abrirEditorCategoria(null);
+  if (acao) {
+    estado.editandoCategorias = acao === "editar";
+    fecharEditorCategoria();
+    return renderChips();
+  }
+  if (estado.editandoCategorias) return abrirEditorCategoria(cat);
+  estado.categoriaGasto = cat;
+  renderChips();
+};
+
+/* ---------- Criar, trocar a cor e excluir categoria ---------- */
+let editorCategoria = null; // { nome: categoria aberta (null = nova), mexeuNaCor }
+function mostrarCorNoEditor(cor) {
+  $("cat-cor").value = cor;
+  $("editor-categoria").style.setProperty("--c", corSegura(cor));
+}
+function abrirEditorCategoria(nome) {
+  editorCategoria = { nome, mexeuNaCor: false };
+  $("editor-categoria").hidden = false;
+  $("cat-titulo").textContent = nome ? `Cor de ${nome}` : "Nova categoria";
+  $("cat-campo-nome").hidden = !!nome;
+  $("cat-excluir").hidden = !nome;
+  $("cat-nome").value = "";
+  $("cat-nome").classList.remove("invalido");
+  mostrarCorNoEditor(nome ? corCategoria(nome) : coresLivres()[0]);
+  if (!nome) $("cat-nome").focus();
+}
+function fecharEditorCategoria() {
+  editorCategoria = null;
+  $("editor-categoria").hidden = true;
+}
+function guardarCategoria(nome, mudancas) {
+  const salva = categoriaSalva(nome);
+  if (salva) Object.assign(salva, mudancas);
+  else categoriasSalvas.push({ nome, criadaEm: Date.now(), ...mudancas });
+}
+function salvarEditorCategoria() {
+  const { nome, mexeuNaCor } = editorCategoria;
+  const cor = $("cat-cor").value;
+  if (nome) {
+    if (mexeuNaCor) guardarCategoria(nome, { cor });
+  } else {
+    const digitado = $("cat-nome").value.trim();
+    if (!digitado) {
+      $("cat-nome").classList.add("invalido");
+      return $("cat-nome").focus();
+    }
+    const existente = categorias().find((c) => chaveItem(c) === chaveItem(digitado));
+    // Se já existe, volta a aparecer e só troca a cor se você escolheu uma
+    if (!existente) guardarCategoria(digitado, { cor });
+    else if (mexeuNaCor || categoriaSalva(existente)?.oculta) guardarCategoria(existente, { oculta: false, ...(mexeuNaCor ? { cor } : {}) });
+    estado.categoriaGasto = existente || digitado;
+  }
+  Nuvem.salvar();
+  fecharEditorCategoria();
+  render();
+  mostrarToast(nome ? "Cor alterada." : "Categoria criada.");
+}
+function excluirCategoria() {
+  const { nome } = editorCategoria;
+  const usos = [...gastos, ...parcelamentos].filter((x) => x.categoria === nome).length;
+  const aviso = usos
+    ? `\n\n${usos === 1 ? "O lançamento que já está nela continua" : `Os ${usos} lançamentos que já estão nela continuam`} nas faturas e nos gráficos. Ela só sai da ficha de novo gasto.`
+    : "";
+  if (!confirm(`Excluir a categoria ${nome}?${aviso}`)) return;
+  // As que vêm com o site ou já têm lançamentos ficam só escondidas; as outras somem de vez
+  if (usos || CATEGORIAS_PADRAO.includes(nome)) guardarCategoria(nome, { oculta: true });
+  else categoriasSalvas = categoriasSalvas.filter((c) => c.nome !== nome);
+  if (estado.categoriaGasto === nome) estado.categoriaGasto = null;
+  Nuvem.salvar();
+  fecharEditorCategoria();
+  render();
+  mostrarToast("Categoria excluída.");
+}
+$("cat-cor").oninput = (e) => {
+  editorCategoria.mexeuNaCor = true;
+  mostrarCorNoEditor(e.target.value);
+};
+$("cat-nome").oninput = (e) => {
+  e.target.classList.remove("invalido");
+  // Enquanto você não escolhe a cor, sugere uma que combine com o nome
+  if (!editorCategoria.mexeuNaCor) mostrarCorNoEditor(corPeloNome(e.target.value) || coresLivres()[0]);
+};
+$("editor-categoria").onkeydown = (e) => {
+  if (e.key === "Enter" && e.target.tagName === "INPUT") {
+    e.preventDefault(); // não pode cadastrar o gasto junto
+    if (e.target.id === "cat-nome") salvarEditorCategoria();
+  }
+  if (e.key === "Escape") fecharEditorCategoria();
+};
+$("cat-salvar").onclick = salvarEditorCategoria;
+$("cat-cancelar").onclick = fecharEditorCategoria;
+$("cat-excluir").onclick = excluirCategoria;
 
 function renderSegBancos(container, opcoes, selecionado) {
   container.innerHTML = opcoes
@@ -674,6 +769,13 @@ function renderSegBancos(container, opcoes, selecionado) {
         <span class="chip-dot"></span>${b.nome}</button>`
     )
     .join("");
+}
+
+function botoesDoItem(id, nome, podeExcluir = true) {
+  return `<span class="item-acoes">
+    <button class="btn-editar" type="button" data-id="${id}" aria-label="Editar ${nome}" title="Editar">${ICONE_LAPIS}</button>
+    ${podeExcluir ? `<button class="btn-excluir" type="button" data-id="${id}" aria-label="Excluir ${nome}" title="Excluir"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>` : `<span class="sem-excluir"></span>`}
+  </span>`;
 }
 
 /* ================= Gastos por categoria (dentro de Faturas) ================= */
@@ -752,17 +854,14 @@ function renderGastos() {
           </div>
         </div>
         <div class="item-valor">${moeda.format(g.valor)}</div>
-        ${g.fixo ? `<span class="sem-excluir"></span>` /* excluir tiraria de todos os meses: isso fica na lista de fixos */ : `<button class="btn-excluir" type="button" data-id="${g.id}" aria-label="Excluir gasto"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>`}
+        ${botoesDoItem(g.id, "gasto", !g.fixo) /* excluir um fixo tiraria de todos os meses: isso fica na lista de fixos */}
       </li>`;
     })
     .join("");
   $("vazio-gastos").hidden = lista.length > 0;
 
   // Formulário
-  renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
-    estado.categoriaGasto = cat;
-    renderGastos();
-  });
+  renderChips();
   renderSegBancos($("seg-cartao-gasto"), [SEM_CARTAO, ...BANCOS], estado.cartaoGasto);
   const nomes = new Map();
   gastos.forEach((g) => g.descricao && nomes.set(chaveItem(g.descricao), g.descricao));
@@ -799,7 +898,6 @@ function renderFaturas() {
     return `<a href="#/banco/${b.id}" class="banco-card banco-${b.id}" style="--c:${b.cor};--c2:${b.cor2}">
       <span class="banco-chip-card"></span>
       <span class="banco-topo"><span class="banco-logo">${b.letra}</span>${b.nome}</span>
-      <span class="banco-label so-tela-larga">Fatura de ${soMes(estado.mes)}</span>
       <span class="banco-valor">${moeda.format(valor)}</span>
       <span class="banco-var ${antes ? "" : "so-tela-larga"}">${variacao}</span>
       <span class="banco-abrir">${nComp} ${nComp === 1 ? "compra" : "compras"} · ${nParc} ${nParc === 1 ? "parcela" : "parcelas"} — ver detalhes
@@ -858,7 +956,7 @@ function renderFaturas() {
           ${progresso}
         </div>
         <div class="item-valor">${moeda.format(p.valor)}<small>por mês</small>${restante}</div>
-        <button class="btn-excluir" type="button" data-id="${p.id}" aria-label="Excluir parcelamento"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+        ${botoesDoItem(p.id, "parcelamento")}
       </li>`;
     })
     .join("");
@@ -922,10 +1020,7 @@ function renderBanco() {
   const filtrados = estado.filtroCatBanco ? itens.filter((i) => i.categoria === estado.filtroCatBanco) : itens;
   const grupos = [...agruparItens(filtrados).values()].sort((a, b2) => b2.valor - a.valor);
   const corBase = estado.filtroCatBanco ? corCategoria(estado.filtroCatBanco) : null;
-  // Cada item ganha uma cor própria, começando pela cor da categoria
-  const cores = corBase ? [corBase, ...PALETA.filter((c) => c !== corBase)] : PALETA;
-  const tons = (i) => cores[i % cores.length];
-  grafico("itens-banco").setOption(opcaoItens(grupos.map((g, i) => ({ ...g, cor: tons(i) }))), true);
+  grafico("itens-banco").setOption(opcaoItens(grupos.map((g) => ({ ...g, cor: corCategoria(g.categoria) }))), true);
   $("itens-banco-titulo").textContent = estado.filtroCatBanco ? `Itens de ${estado.filtroCatBanco}` : "Todos os itens";
   const chip = $("filtro-banco");
   chip.hidden = !estado.filtroCatBanco;
@@ -1046,6 +1141,7 @@ window.addEventListener("resize", () => Object.values(graficos).forEach((g) => g
 
 /* ================= Eventos: Gastos ================= */
 $("atalho-gasto").onclick = () => {
+  if (estado.editandoGasto) sairDaEdicao();
   if (estado.pagina !== "faturas") {
     history.pushState(null, "", "#/faturas");
     irParaPagina();
@@ -1150,14 +1246,58 @@ $("seg-juros").onclick = (e) => {
 $("g-descricao").addEventListener("change", () => {
   const k = chaveItem($("g-descricao").value);
   const anterior = [...gastos].reverse().find((g) => chaveItem(g.descricao) === k);
-  if (anterior && !estado.categoriaGasto) {
+  if (anterior && !estado.categoriaGasto && categoriasDaFicha().includes(anterior.categoria)) {
     estado.categoriaGasto = anterior.categoria;
-    renderChips($("chips-gasto"), estado.categoriaGasto, (cat) => {
-      estado.categoriaGasto = cat;
-      renderGastos();
-    });
+    renderChips();
   }
 });
+
+/* ---------- Editar um lançamento na mesma ficha ---------- */
+function editarGasto(id) {
+  const fixo = parcelamentos.find((p) => p.id === id);
+  const g = fixo || gastos.find((x) => x.id === id);
+  if (!g) return;
+  fecharEditorCategoria();
+  Object.assign(estado, {
+    editandoGasto: id,
+    editandoCategorias: false,
+    categoriaGasto: g.categoria,
+    cartaoGasto: g.banco || "",
+    formaGasto: fixo ? "mensal" : g.parcelas > 1 ? "parcelado" : "avista",
+    jurosGasto: !!g.juros,
+  });
+  const emReais = (v) => v.toFixed(2).replace(".", ",");
+  $("g-descricao").value = g.descricao || "";
+  $("g-valor").value = emReais(g.valor);
+  $("g-qtd").value = fixo ? 1 : qtd(g) || 1;
+  $("g-data").value = fixo ? `${g.mesInicio}-01` : g.data;
+  $("g-meses").value = (fixo && g.parcelas) || "";
+  $("g-nparc").value = (!fixo && g.parcelas) || "2";
+  $("g-vparc").value = g.juros ? emReais(g.valorParcela) : "";
+  mostrarModoEdicao();
+  $("form-gasto").scrollIntoView({ block: "start" });
+}
+function mostrarModoEdicao() {
+  const editando = !!estado.editandoGasto;
+  $("form-gasto").classList.toggle("editando", editando);
+  $("form-titulo").textContent = editando ? "Editar gasto" : "Novo gasto";
+  $("g-salvar").textContent = editando ? "Salvar alterações" : "Cadastrar gasto";
+  $("g-cancelar").hidden = !editando;
+  $("g-erro").textContent = "";
+  document.querySelectorAll("#form-gasto .invalido").forEach((el) => el.classList.remove("invalido"));
+  renderGastos();
+  atualizarParcelado();
+}
+// Volta a ficha para "Novo gasto", vazia
+function sairDaEdicao() {
+  Object.assign(estado, { editandoGasto: null, categoriaGasto: null, cartaoGasto: "", formaGasto: "avista", jurosGasto: false });
+  ["g-descricao", "g-valor", "g-vparc", "g-meses"].forEach((id) => ($(id).value = ""));
+  $("g-qtd").value = "1";
+  $("g-nparc").value = "2";
+  $("g-data").value = hojeISO();
+  mostrarModoEdicao();
+}
+$("g-cancelar").onclick = sairDaEdicao;
 
 $("form-gasto").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1211,19 +1351,27 @@ $("form-gasto").addEventListener("submit", (e) => {
   }
   $("g-erro").textContent = "";
 
+  // Na edição, o lançamento novo entra no lugar do antigo, com o mesmo id
+  const antigo = estado.editandoGasto && [...gastos, ...parcelamentos].find((x) => x.id === estado.editandoGasto);
+  const id = antigo?.id || novoId();
+  const criadoEm = antigo?.criadoEm || Date.now();
+  if (antigo) {
+    gastos = gastos.filter((x) => x.id !== id);
+    parcelamentos = parcelamentos.filter((x) => x.id !== id);
+  }
   if (mensal)
     parcelamentos.push({
-      id: novoId(),
+      id,
       banco: estado.cartaoGasto,
       categoria: estado.categoriaGasto,
       descricao: campos.descricao.value.trim(),
       valor,
       parcelas: meses,
       mesInicio: campos.data.value.slice(0, 7),
-      criadoEm: Date.now(),
+      criadoEm,
     });
   else gastos.push({
-    id: novoId(),
+    id,
     categoria: estado.categoriaGasto,
     descricao: campos.descricao.value.trim(),
     valor,
@@ -1237,9 +1385,14 @@ $("form-gasto").addEventListener("submit", (e) => {
           valorParcela: estado.jurosGasto ? valorParcelaJuros : arredondar(valor / nParcelas),
         }
       : {}),
-    criadoEm: Date.now(),
+    criadoEm,
   });
   Nuvem.salvar();
+  if (estado.editandoGasto) {
+    sairDaEdicao();
+    render();
+    return mostrarToast("Alterações salvas.");
+  }
   $("g-vparc").value = "";
   $("g-nparc").value = "2";
   $("g-meses").value = "";
@@ -1267,9 +1420,12 @@ $("form-gasto").addEventListener("submit", (e) => {
 });
 
 $("lista-gastos").onclick = (e) => {
+  const editar = e.target.closest(".btn-editar");
+  if (editar) return editarGasto(editar.dataset.id);
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este gasto?")) return;
   gastos = gastos.filter((g) => g.id !== btn.dataset.id);
+  if (estado.editandoGasto === btn.dataset.id) sairDaEdicao();
   Nuvem.salvar();
   render();
   mostrarToast("Gasto excluído.");
@@ -1284,10 +1440,13 @@ $("legenda-faturas").onclick = (e) => {
   if (item) alternarFiltroBanco(item.dataset.chave);
 };
 $("lista-parcelas").onclick = (e) => {
+  const editar = e.target.closest(".btn-editar");
+  if (editar) return editarGasto(editar.dataset.id);
   const btn = e.target.closest(".btn-excluir");
   if (!btn || !confirm("Excluir este parcelamento de todas as faturas?")) return;
   parcelamentos = parcelamentos.filter((p) => p.id !== btn.dataset.id);
   gastos = gastos.filter((g) => g.id !== btn.dataset.id);
+  if (estado.editandoGasto === btn.dataset.id) sairDaEdicao();
   Nuvem.salvar();
   render();
   mostrarToast("Parcelamento excluído.");
@@ -1312,7 +1471,7 @@ $("filtro-banco").onclick = (e) => {
 $("g-data").value = hojeISO();
 atualizarParcelado();
 Nuvem.iniciar({
-  lerRegistros: () => paraRegistros({ gastos, parcelamentos, categorias: categoriasExtras, alertas: alertasFechados }),
+  lerRegistros: () => paraRegistros({ gastos, parcelamentos, categorias: categoriasSalvas, alertas: alertasFechados }),
   aplicarRegistros,
   lerLegado,
   apagarLegado,

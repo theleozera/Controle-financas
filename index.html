@@ -130,11 +130,27 @@
 
         <div class="grid">
           <form class="card form" id="form-gasto" novalidate>
-            <div class="card-head"><h2>Novo gasto</h2></div>
+            <div class="card-head"><h2 id="form-titulo">Novo gasto</h2></div>
 
             <div class="field">
               <span class="field-label">Categoria</span>
               <div class="chips" id="chips-gasto"></div>
+              <div class="cat-editor" id="editor-categoria" hidden>
+                <strong id="cat-titulo">Nova categoria</strong>
+                <label class="field" id="cat-campo-nome">
+                  <span class="field-label">Nome</span>
+                  <input type="text" id="cat-nome" maxlength="24" placeholder="Ex.: Farmácia" autocomplete="off">
+                </label>
+                <label class="cat-cor">
+                  <input type="color" id="cat-cor" aria-label="Cor da categoria">
+                  <span>Clique na cor para criar a sua</span>
+                </label>
+                <div class="cat-acoes">
+                  <button type="button" class="cat-salvar" id="cat-salvar">Salvar</button>
+                  <button type="button" id="cat-cancelar">Cancelar</button>
+                  <button type="button" class="cat-excluir" id="cat-excluir">Excluir categoria</button>
+                </div>
+              </div>
             </div>
 
             <div class="field">
@@ -202,8 +218,9 @@
             <p class="erro" id="g-erro" role="alert"></p>
             <button type="submit" class="btn-primary">
               <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-              Cadastrar gasto
+              <span id="g-salvar">Cadastrar gasto</span>
             </button>
+            <button type="button" class="btn-cancelar" id="g-cancelar" hidden>Cancelar edição</button>
           </form>
 
           <div class="listas">
